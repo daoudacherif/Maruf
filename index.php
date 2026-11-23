@@ -247,9 +247,10 @@
               Adresse
             </h3>
             <p class="adresse">A Sonfonia T7 - Conakry</p>
-            <p class="petit">République de Guinée</p>
+            <p class="petit">Rond-point 7, Sonfonia — République de Guinée</p>
+            <p class="petit">Code Google Maps : H9XM+44V</p>
             <div class="boutons">
-              <a class="btn btn-bleu" href="https://www.google.com/maps/search/?api=1&amp;query=Sonfonia+T7+Conakry+Guin%C3%A9e" target="_blank" rel="noopener noreferrer">Voir sur la carte</a>
+              <a class="btn btn-bleu" href="https://www.google.com/maps/search/?api=1&amp;query=H9XM%2B44V+Conakry" target="_blank" rel="noopener noreferrer">Voir sur la carte</a>
               <a class="btn btn-vert" href="https://wa.me/224622495525" target="_blank" rel="noopener noreferrer">WhatsApp</a>
             </div>
           </div>
