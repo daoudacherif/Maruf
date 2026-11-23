@@ -198,7 +198,7 @@ if (isset($_POST['update_arrival_item'])) {
         echo "<script>";
         echo "const changesSummary = " . $changesSummaryJSON . ";";
         echo "const deliveryNote = " . $deliveryNoteJSON . ";";
-        echo "alert(`✅ Modification enregistrée avec succès!\\n\\nChangements: ${changesSummary}\\n\\nLe solde fournisseur a été mis à jour automatiquement.`);";
+        echo "alert(`✅ Modification enregistrée avec succès!\\n\\nChangements: \${changesSummary}\\n\\nLe solde fournisseur a été mis à jour automatiquement.`);";
         echo "window.location.href = 'arrival_details.php?arrival=' + encodeURIComponent(deliveryNote);";
         echo "</script>";
         exit;

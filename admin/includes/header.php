@@ -2,7 +2,7 @@
 <div id="header">
   <h2 style="padding-top: 20px;padding-left: 10px">
     <a href="dashboard.php">
-      <strong style="color: red">BAH - MAROUF</strong>
+      <strong style="color: red; font-size: 0.82em; white-space: nowrap;">BAH - MAROUF</strong>
     </a>
   </h2>
 </div>

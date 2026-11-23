@@ -184,7 +184,7 @@ ob_start();
             <tr>
                 <td class="text-center"><?php echo $cnt; ?></td>
                 <td><?php echo htmlspecialchars($item['ProductName']); ?></td>
-                <td><?php echo htmlspecialchars($item['ModelNumber']); ?></td>
+                <td><?php echo htmlspecialchars($item['ModelNumber'] ?? ''); ?></td>
                 <td class="text-center"><?php echo $qty; ?></td>
                 <td class="text-right"><?php echo number_format($price, 2); ?></td>
                 <td class="text-right"><?php echo number_format($lineTotal, 2); ?></td>

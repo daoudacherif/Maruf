@@ -6,4 +6,5 @@ return array(
     'user' => 'NOM_UTILISATEUR_BDD',
     'pass' => 'MOT_DE_PASSE_BDD',
     'name' => 'NOM_DE_LA_BDD',
+    'port' => 3306,
 );
