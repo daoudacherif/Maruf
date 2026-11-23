@@ -186,7 +186,19 @@ try {
             @unlink($f);
             json_sortie(array('ok' => false, 'erreur' => 'archive invalide (fichier VERSION manquant)'), 400);
         }
+        // Une version dont un fichier PHP ne se compile pas est refusée (ni proposée aux magasins, ni installée en ligne)
+        $erreurs = array();
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $n = $zip->getNameIndex($i);
+            if (substr($n, -4) !== '.php' || preg_match('#^admin/(tcpdf|dompdf)/#', $n)) { continue; }
+            try { token_get_all($zip->getFromIndex($i), TOKEN_PARSE); }
+            catch (Throwable $e) { $erreurs[] = "$n ligne " . $e->getLine() . ' : ' . $e->getMessage(); }
+        }
         $zip->close();
+        if ($erreurs) {
+            @unlink($f);
+            json_sortie(array('ok' => false, 'erreur' => 'erreurs de syntaxe : ' . implode(' ; ', array_slice($erreurs, 0, 5))), 400);
+        }
         $info = array('version' => $version, 'fichier' => $nom, 'sha256' => hash_file('sha256', $f),
                       'taille' => filesize($f), 'publiee' => date('Y-m-d H:i:s'),
                       'notes' => isset($_SERVER['HTTP_X_MAROUF_NOTES']) ? substr(rawurldecode($_SERVER['HTTP_X_MAROUF_NOTES']), 0, 500) : '');

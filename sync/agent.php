@@ -384,6 +384,23 @@ function appliquer_migrations($dossierVersion)
     }
 }
 
+/**
+ * Vérifie la syntaxe de tous les fichiers PHP d'une version (hors bibliothèques PDF tierces).
+ * Une version qui ne se compile pas n'est jamais installée.
+ */
+function verifier_syntaxe($dossier)
+{
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dossier, FilesystemIterator::SKIP_DOTS));
+    $erreurs = array();
+    foreach ($it as $f) {
+        $chemin = str_replace('\\', '/', $f->getPathname());
+        if (substr($chemin, -4) !== '.php' || preg_match('#/admin/(tcpdf|dompdf)/#', $chemin)) { continue; }
+        try { token_get_all(file_get_contents($chemin), TOKEN_PARSE); }
+        catch (Throwable $e) { $erreurs[] = substr($chemin, strlen($dossier) + 1) . ' ligne ' . $e->getLine() . ' : ' . $e->getMessage(); }
+    }
+    if ($erreurs) { throw new RuntimeException("erreur de syntaxe : " . implode(' ; ', array_slice($erreurs, 0, 5))); }
+}
+
 function mise_a_jour()
 {
     $j = appel_json('mise_a_jour');
@@ -408,13 +425,19 @@ function mise_a_jour()
     if ($za->open($zip) !== true || !$za->extractTo($nouveau)) { throw new RuntimeException('archive illisible'); }
     $za->close();
     @unlink($zip);
+    try {
+        verifier_syntaxe($nouveau);
+    } catch (Throwable $e) {
+        exec('cmd /c rmdir /s /q "' . str_replace('/', '\\', $nouveau) . '"');
+        throw new RuntimeException("version {$v['version']} refusée, " . $e->getMessage());
+    }
 
     // On garde la configuration et les documents du magasin
     foreach (array('admin/includes/db_config.php', 'admin/includes/sms_config.php', 'admin/api_magasin/config.php', 'sync/agent_config.php') as $c) {
         if (is_file($ancien . '/' . $c)) { @mkdir(dirname($nouveau . '/' . $c), 0750, true); copy($ancien . '/' . $c, $nouveau . '/' . $c); }
     }
     @mkdir($nouveau . '/admin/temp', 0750, true);
-    foreach (glob($ancien . '/admin/temp/*.html') as $d) { copy($d, $nouveau . '/admin/temp/' . basename($d)); }
+    foreach (glob($ancien . '/admin/temp/*.html') as $d) { $c = $nouveau . '/admin/temp/' . basename($d); copy($d, $c); touch($c, filemtime($d)); }
 
     // Sauvegarde, migrations, bascule, contrôle ; retour arrière automatique si l'application ne répond plus
     sauvegarder(DONNEES . '/sauvegardes/avant_maj_' . $v['version'] . '_' . date('Ymd_His') . '.sql.gz');

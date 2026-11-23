@@ -34,7 +34,25 @@ $zip = sys_get_temp_dir() . "/marouf-$version.zip";
 passthru('git archive --format=zip -o ' . escapeshellarg($zip) . ' HEAD', $r);
 if ($r !== 0) { exit(1); }
 $corps = file_get_contents($zip);
+
+// Contrôle de syntaxe de chaque fichier PHP avant l'envoi : une version cassée n'est jamais publiée
+$za = new ZipArchive();
+$za->open($zip);
+$erreurs = array();
+for ($i = 0; $i < $za->numFiles; $i++) {
+    $nom = $za->getNameIndex($i);
+    if (substr($nom, -4) !== '.php' || preg_match('#^admin/(tcpdf|dompdf)/#', $nom)) { continue; }
+    try { token_get_all($za->getFromIndex($i), TOKEN_PARSE); }
+    catch (Throwable $e) { $erreurs[] = "$nom ligne " . $e->getLine() . ' : ' . $e->getMessage(); }
+}
+$za->close();
 @unlink($zip);
+if ($erreurs) {
+    passthru('git reset -q --soft HEAD~1');
+    passthru('git checkout -q -- VERSION');
+    fwrite(STDERR, "Publication annulée, erreurs de syntaxe :\n" . implode("\n", $erreurs) . "\n");
+    exit(1);
+}
 
 $date = (string)time();
 $sig = hash_hmac('sha256', "publier\n$date\n" . hash('sha256', $corps), $cfg['cle_publication']);
