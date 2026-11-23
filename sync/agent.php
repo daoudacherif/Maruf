@@ -70,13 +70,13 @@ function bdd()
 /**
  * Appel signé au serveur. Retourne array(code HTTP, corps, entêtes) ; code 0 = pas de réseau.
  */
-function appel($action, $corps = '', $post = false, $entetes = array(), $delai = 60, $versFichier = null)
+function appel($action, $corps = '', $post = false, $entetes = array(), $delai = 60, $versFichier = null, $parametres = array())
 {
     global $CFG;
     $date = (string)time();
     $sig = hash_hmac('sha256', $action . "\n" . $date . "\n" . hash('sha256', $corps), $CFG['cle']);
     $h = array_merge(array('X-Marouf-Date: ' . $date, 'X-Marouf-Signature: ' . $sig, 'Expect:'), $entetes);
-    $ch = curl_init($CFG['serveur'] . '?action=' . rawurlencode($action));
+    $ch = curl_init($CFG['serveur'] . '?' . http_build_query(array_merge(array('action' => $action), $parametres)));
     $recus = array();
     $opts = array(
         CURLOPT_HTTPHEADER     => $h,
@@ -238,9 +238,18 @@ function corrections()
     foreach ($j['corrections'] as $c) {
         $ok = true;
         try {
-            $db->begin_transaction();
-            $msg = executer_sql($db, $c['requetes']);
-            $db->commit();
+            if (($c['type'] ?? 'sql') === 'restauration') {
+                // Ordre donné depuis le tableau de bord : remettre la base dans l'état d'une sauvegarde
+                $f = DONNEES . '/sauvegardes/restauration_' . date('Ymd_His') . '.sql.gz';
+                list($code) = appel('telecharger_sauvegarde', '', false, array(), 900, $f, array('fichier' => $c['fichier']));
+                if ($code !== 200 || filesize($f) < 100) { @unlink($f); throw new RuntimeException("sauvegarde {$c['fichier']} introuvable (HTTP $code)"); }
+                importer_local($f);
+                $msg = "Base du magasin restaurée depuis {$c['fichier']}.";
+            } else {
+                $db->begin_transaction();
+                $msg = executer_sql($db, $c['requetes']);
+                $db->commit();
+            }
         } catch (Throwable $e) {
             try { $db->rollback(); } catch (Throwable $e2) {}
             $ok = false;
@@ -407,6 +416,8 @@ function mise_a_jour()
     $v = $j['version'];
     $locale = version_locale();
     if (!$v || version_compare($v['version'], $locale) <= 0) { return null; }
+    // Version déjà refusée (cassée) : on ne la retélécharge pas toutes les 5 minutes
+    if ((etat()['version_refusee'] ?? '') === $v['version'] . '|' . $v['sha256']) { return null; }
     if (!preg_match('/^\d+\.\d+\.\d+$/', $v['version'])) { return null; }
 
     trace("mise à jour disponible : $locale -> {$v['version']}");
@@ -429,6 +440,7 @@ function mise_a_jour()
         verifier_syntaxe($nouveau);
     } catch (Throwable $e) {
         exec('cmd /c rmdir /s /q "' . str_replace('/', '\\', $nouveau) . '"');
+        etat(array('version_refusee' => $v['version'] . '|' . $v['sha256']));
         throw new RuntimeException("version {$v['version']} refusée, " . $e->getMessage());
     }
 
@@ -448,6 +460,7 @@ function mise_a_jour()
     } catch (Throwable $e) {
         lien_app_vers($ancien);
         trace('mise à jour annulée, retour à ' . basename($ancien) . ' : ' . $e->getMessage());
+        etat(array('version_refusee' => $v['version'] . '|' . $v['sha256']));
         throw new RuntimeException("mise à jour {$v['version']} annulée : " . $e->getMessage());
     }
     trace("mise à jour installée : {$v['version']}");
@@ -465,13 +478,19 @@ function mise_a_jour()
 /*  Restauration (PC neuf)                                              */
 /* ------------------------------------------------------------------ */
 
+/** PC neuf : récupère la dernière sauvegarde du serveur. */
 function restaurer()
 {
-    global $CFG;
     $f = DONNEES . '/sauvegardes/restauration_' . date('Ymd_His') . '.sql.gz';
     list($code) = appel('derniere_sauvegarde', '', false, array(), 900, $f);
     if ($code !== 200 || filesize($f) < 100) { @unlink($f); throw new RuntimeException("aucune sauvegarde récupérée (HTTP $code)"); }
-    // Sécurité : on garde l'état actuel avant de le remplacer
+    importer_local($f);
+}
+
+/** Remplace la base locale par le contenu d'une sauvegarde .sql.gz (après une sauvegarde de sécurité). */
+function importer_local($f)
+{
+    global $CFG;
     sauvegarder(DONNEES . '/sauvegardes/avant_restauration_' . date('Ymd_His') . '.sql.gz');
     $c = $CFG['db'];
     $opt = tempnam(sys_get_temp_dir(), 'mrf');
@@ -479,14 +498,15 @@ function restaurer()
     $cmd = '"' . rtrim($CFG['mariadb_bin'], '/\\') . '/mariadb.exe" --defaults-extra-file="' . $opt . '" --default-character-set=utf8mb4 ' . escapeshellarg($c['name']);
     $p = proc_open($cmd, array(0 => array('pipe', 'r'), 2 => array('pipe', 'w')), $tubes, null, null, array('bypass_shell' => true));
     $gz = gzopen($f, 'rb');
-    while (!gzeof($gz)) { fwrite($tubes[0], gzread($gz, 262144)); }
+    while (!gzeof($gz)) { if (@fwrite($tubes[0], gzread($gz, 262144)) === false) { break; } }
     gzclose($gz);
     fclose($tubes[0]);
     $err = stream_get_contents($tubes[2]);
     $ret = proc_close($p);
     @unlink($opt);
     if ($ret !== 0) { throw new RuntimeException('restauration échouée : ' . trim($err)); }
-    trace('base restaurée depuis le serveur : ' . basename($f));
+    trace('base restaurée depuis ' . basename($f));
+    etat(array('empreinte_envoyee' => ''));   // la prochaine synchro renverra ce nouvel état au serveur
 }
 
 /* ------------------------------------------------------------------ */
@@ -498,6 +518,15 @@ if (!flock($verrou, LOCK_EX | LOCK_NB)) { exit(0); }   // une passe est déjà e
 
 if (($argv[1] ?? '') === 'restaurer') {
     try { restaurer(); exit(0); } catch (Throwable $e) { trace('ERREUR ' . $e->getMessage()); exit(1); }
+}
+// Secours sans serveur : fichier téléchargé depuis Google Drive
+if (($argv[1] ?? '') === 'restaurer-fichier') {
+    try {
+        $f = $argv[2] ?? '';
+        if (!is_file($f) || substr($f, -7) !== '.sql.gz') { throw new RuntimeException('indiquez le chemin du fichier .sql.gz'); }
+        importer_local($f);
+        exit(0);
+    } catch (Throwable $e) { trace('ERREUR ' . $e->getMessage()); exit(1); }
 }
 
 $evenements = array();

@@ -28,6 +28,12 @@ return array(
     // Mot de passe du tableau de bord : empreinte password_hash()
     'admin_hash' => 'CHANGEZ_MOI',
 
+    // Copie des sauvegardes dans Google Drive (voir sync/google_drive/LISEZMOI.md). Laisser vide pour désactiver.
+    'drive' => array(
+        'url' => '',      // URL de l'application Web Apps Script (se termine par /exec)
+        'secret' => '',   // même valeur que la propriété SECRET du script
+    ),
+
     // Nom affiché dans le tableau de bord
     'nom_magasin' => 'BAH - MAROUF',
 );

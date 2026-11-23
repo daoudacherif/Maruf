@@ -65,6 +65,10 @@ function tables_cloud($db)
         envoyee DATETIME NULL,
         appliquee DATETIME NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    // Une « correction » peut aussi être un ordre de restauration d'une sauvegarde au magasin
+    $db->query("ALTER TABLE cloud_corrections
+        ADD COLUMN IF NOT EXISTS type VARCHAR(20) NOT NULL DEFAULT 'sql',
+        ADD COLUMN IF NOT EXISTS fichier VARCHAR(255) NULL");
     $db->query("CREATE TABLE IF NOT EXISTS cloud_signatures (
         id INT AUTO_INCREMENT PRIMARY KEY,
         type ENUM('facture','proforma') NOT NULL,
@@ -231,6 +235,92 @@ function reappliquer_signatures()
         $st->bind_param('ssss', $x['signature_data'], $x['signed_at'], $x['ip_address'], $x['token']);
         $st->execute();
     }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Sauvegardes : emplacement, Google Drive                             */
+/* ------------------------------------------------------------------ */
+
+/** Chemin d'une sauvegarde de l'historique à partir de son nom (null si le nom est invalide). */
+function chemin_sauvegarde($nom)
+{
+    $nom = basename((string)$nom);
+    if (!preg_match('/^sauvegarde_(\d{4})(\d{2})\d{2}_\d{6}\.sql\.gz$/', $nom, $m)) { return null; }
+    return dossier('sauvegardes/' . $m[1] . '-' . $m[2]) . '/' . $nom;
+}
+
+function drive_actif()
+{
+    $d = cfg('drive');
+    return is_array($d) && !empty($d['url']) && !empty($d['secret']);
+}
+
+/** Appel du script Google (Apps Script) installé dans votre compte. */
+function drive_appel($donnees, $delai = 120)
+{
+    $d = cfg('drive');
+    $donnees['secret'] = $d['secret'];
+    $ch = curl_init($d['url']);
+    curl_setopt_array($ch, array(
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($donnees),
+        CURLOPT_HTTPHEADER => array('Content-Type: application/json'),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,      // Google répond par une redirection vers le résultat
+        CURLOPT_CONNECTTIMEOUT => 15,
+        CURLOPT_TIMEOUT => $delai,
+    ));
+    $rep = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    $j = json_decode((string)$rep, true);
+    if ($code !== 200 || !is_array($j) || empty($j['ok'])) {
+        throw new RuntimeException('Google Drive : ' . (is_array($j) && isset($j['erreur']) ? $j['erreur'] : "HTTP $code $err"));
+    }
+    return $j;
+}
+
+/**
+ * Envoie vers Drive les sauvegardes qui n'y sont pas encore (file d'attente : si Drive ne répond pas,
+ * on réessaie à la sauvegarde suivante). Limité en temps pour ne pas bloquer le serveur.
+ */
+function drive_envoyer_en_attente($max = 3)
+{
+    if (!drive_actif()) { return 0; }
+    $attente = etat_lire('drive_attente', array());
+    $n = 0;
+    foreach (array_slice($attente, 0, $max) as $nom) {
+        $f = chemin_sauvegarde($nom);
+        try {
+            if ($f && is_file($f)) {
+                drive_appel(array('action' => 'deposer', 'nom' => $nom, 'contenu' => base64_encode(file_get_contents($f))));
+                $n++;
+            }
+            $attente = array_values(array_diff($attente, array($nom)));
+            etat_ecrire('drive_attente', $attente);
+            etat_ecrire('drive_dernier_envoi', array('quand' => date('Y-m-d H:i:s'), 'fichier' => $nom));
+        } catch (Throwable $e) {
+            etat_ecrire('drive_derniere_erreur', array('quand' => date('Y-m-d H:i:s'), 'erreur' => $e->getMessage()));
+            journal('erreur', $e->getMessage());
+            break;
+        }
+    }
+    return $n;
+}
+
+/** Termine la réponse HTTP (le magasin n'attend pas) puis continue le travail en arrière-plan. */
+function repondre_puis_continuer($donnees)
+{
+    ignore_user_abort(true);
+    $json = json_encode($donnees, JSON_UNESCAPED_UNICODE);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Length: ' . strlen($json));
+    header('Connection: close');
+    echo $json;
+    if (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
+    elseif (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+    else { @ob_end_flush(); flush(); }
 }
 
 /* ------------------------------------------------------------------ */

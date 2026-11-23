@@ -77,7 +77,16 @@ try {
             'quand' => date('Y-m-d H:i:s'), 'fichier' => basename($f), 'taille' => strlen($corps),
             'instructions' => $n, 'info' => $info,
         ));
-        json_sortie(array('ok' => true, 'fichier' => basename($f), 'instructions' => $n));
+
+        // Copie dans Google Drive : après avoir répondu au magasin (sa connexion n'est pas occupée pour ça)
+        if (drive_actif()) {
+            $attente = etat_lire('drive_attente', array());
+            $attente[] = basename($f);
+            etat_ecrire('drive_attente', array_values(array_unique($attente)));
+        }
+        repondre_puis_continuer(array('ok' => true, 'fichier' => basename($f), 'instructions' => $n));
+        drive_envoyer_en_attente();
+        exit;
 
     /* Factures / proformas générées au magasin : copiées sur le site public pour les liens WhatsApp */
     case 'documents':
@@ -116,7 +125,7 @@ try {
 
     /* Corrections préparées depuis le tableau de bord, à appliquer au magasin */
     case 'corrections':
-        $r = db()->query("SELECT id, note, requetes FROM cloud_corrections WHERE statut IN ('attente','envoyee') ORDER BY id");
+        $r = db()->query("SELECT id, note, requetes, type, fichier FROM cloud_corrections WHERE statut IN ('attente','envoyee') ORDER BY id");
         $liste = $r->fetch_all(MYSQLI_ASSOC);
         if ($liste) { db()->query("UPDATE cloud_corrections SET statut = 'envoyee', envoyee = NOW() WHERE statut = 'attente'"); }
         json_sortie(array('ok' => true, 'corrections' => $liste));
@@ -153,6 +162,15 @@ try {
         if (!$v) { json_sortie(array('ok' => false, 'erreur' => 'aucune version'), 404); }
         $f = dossier('versions') . '/' . $v['fichier'];
         header('Content-Type: application/zip');
+        header('Content-Length: ' . filesize($f));
+        readfile($f);
+        exit;
+
+    /* Une sauvegarde précise de l'historique (ordre de restauration donné depuis le tableau de bord) */
+    case 'telecharger_sauvegarde':
+        $f = chemin_sauvegarde($_GET['fichier'] ?? '');
+        if (!$f || !is_file($f)) { json_sortie(array('ok' => false, 'erreur' => 'sauvegarde introuvable'), 404); }
+        header('Content-Type: application/gzip');
         header('Content-Length: ' . filesize($f));
         readfile($f);
         exit;

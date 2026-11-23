@@ -70,6 +70,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             journal('info', "Correction préparée : $note");
             $message = 'Correction enregistrée : elle sera appliquée au magasin à la prochaine synchronisation.';
         }
+    } elseif ($a === 'restaurer' || $a === 'drive_restaurer') {
+        // Ordre de restauration : appliqué par le PC du magasin à sa prochaine synchronisation
+        if (empty($_POST['confirme'])) {
+            $message = 'Cochez la case de confirmation pour restaurer.';
+        } else {
+            try {
+                if ($a === 'drive_restaurer') {
+                    $j = drive_appel(array('action' => 'lire', 'id' => (string)$_POST['id']), 300);
+                    $f = chemin_sauvegarde($j['nom']);
+                    if (!$f) { throw new RuntimeException('nom de fichier inattendu'); }
+                    if (!is_file($f)) { file_put_contents($f, base64_decode($j['contenu'])); }
+                    $nom = $j['nom'];
+                } else {
+                    $nom = basename((string)$_POST['fichier']);
+                    $f = chemin_sauvegarde($nom);
+                    if (!$f || !is_file($f)) { throw new RuntimeException('sauvegarde introuvable'); }
+                }
+                $note = "Restaurer la sauvegarde $nom" . ($a === 'drive_restaurer' ? ' (Google Drive)' : '');
+                $vide = '';
+                $type = 'restauration';
+                $st = db()->prepare("INSERT INTO cloud_corrections (note, requetes, type, fichier, creee) VALUES (?, ?, ?, ?, NOW())");
+                $st->bind_param('ssss', $note, $vide, $type, $nom);
+                $st->execute();
+                journal('info', $note . ' : ordre envoyé au magasin');
+                $message = "Restauration de $nom programmée : le magasin l'appliquera à sa prochaine synchronisation (après une sauvegarde de sécurité).";
+            } catch (Throwable $e) {
+                $message = 'Restauration impossible : ' . $e->getMessage();
+            }
+        }
+    } elseif ($a === 'drive_envoyer') {
+        $n = drive_envoyer_en_attente(10);
+        $message = "$n sauvegarde(s) envoyée(s) vers Google Drive.";
     } elseif ($a === 'annuler') {
         $id = (int)$_POST['id'];
         db()->query("UPDATE cloud_corrections SET statut = 'annulee' WHERE id = $id AND statut = 'attente'");
@@ -107,6 +139,22 @@ rsort($sauvegardes);
 $corrections = db()->query("SELECT * FROM cloud_corrections ORDER BY id DESC LIMIT 30")->fetch_all(MYSQLI_ASSOC);
 $erreurs = db()->query("SELECT * FROM cloud_journal ORDER BY id DESC LIMIT 40")->fetch_all(MYSQLI_ASSOC);
 $sigAttente = (int)db()->query("SELECT COUNT(*) FROM cloud_signatures WHERE recue_magasin IS NULL")->fetch_row()[0];
+$driveAttente = etat_lire('drive_attente', array());
+$driveEnvoi = etat_lire('drive_dernier_envoi');
+$driveErreur = etat_lire('drive_derniere_erreur');
+$driveListe = null; $driveListeErreur = '';
+if (isset($_GET['drive']) && drive_actif()) {
+    try { $driveListe = drive_appel(array('action' => 'lister'))['fichiers']; }
+    catch (Throwable $e) { $driveListeErreur = $e->getMessage(); }
+}
+function formulaire_restaurer($champs, $libelle)
+{
+    $h = '<form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap" onsubmit="return confirm(\'Remplacer les données du magasin par cette sauvegarde ?\')">'
+       . '<input type="hidden" name="csrf" value="' . h(jeton()) . '"><input type="hidden" name="onglet" value="sauvegardes">';
+    foreach ($champs as $k => $v) { $h .= '<input type="hidden" name="' . h($k) . '" value="' . h($v) . '">'; }
+    return $h . '<label class="petit"><input type="checkbox" name="confirme" value="1" required> les ventes faites depuis seront perdues</label>'
+              . '<button style="background:#c62828;padding:6px 10px">' . h($libelle) . '</button></form>';
+}
 
 $retardH = $sauv ? (time() - strtotime($sauv['quand'])) / 3600 : 1e9;
 $alerte = $retardH > 72 ? 'rouge' : ($retardH > 26 ? 'orange' : 'vert');
@@ -147,6 +195,9 @@ button{padding:9px 16px;border:0;border-radius:8px;background:var(--b);color:#ff
   <div class="carte"><small>Version au magasin / publiée</small><b><?= h(($etat['version'] ?? '?') . ' / ' . ($version['version'] ?? '—')) ?></b></div>
   <div class="carte"><small>SMS en attente au magasin</small><b><?= h($etat['sms_en_attente'] ?? '?') ?></b></div>
   <div class="carte"><small>Signatures à transmettre</small><b><?= $sigAttente ?></b></div>
+  <div class="carte"><small>Google Drive</small>
+    <b style="font-size:16px"><?php if (!drive_actif()) { echo 'non configuré'; } elseif ($driveAttente) { echo '<span class="pastille orange"></span>' . count($driveAttente) . ' en attente'; } else { echo '<span class="pastille vert"></span>à jour'; } ?></b>
+    <span class="petit"><?= h($driveEnvoi ? 'dernier envoi ' . il_y_a($driveEnvoi['quand']) : '') ?><?= h($driveAttente && $driveErreur ? ' · ' . $driveErreur['erreur'] : '') ?></span></div>
   <div class="carte"><small>PC du magasin</small><b style="font-size:15px"><?= h($etat['windows'] ?? '?') ?></b>
     <span class="petit">Disque libre : <?= h(isset($etat['disque_libre']) ? taille($etat['disque_libre']) : '?') ?></span></div>
 </div>
@@ -184,13 +235,43 @@ button{padding:9px 16px;border:0;border-radius:8px;background:var(--b);color:#ff
 
 <section id="sauvegardes">
   <h2>Sauvegardes (<?= count($sauvegardes) ?>)</h2>
-  <p class="petit">Toutes les sauvegardes des 30 derniers jours, puis une par mois.</p>
+  <p class="petit">Sur l'hébergement : toutes les sauvegardes des 30 derniers jours, puis une par mois.
+  « Restaurer au magasin » remet la base du magasin dans l'état de la sauvegarde choisie, à sa prochaine synchronisation
+  (l'état actuel est sauvegardé juste avant).</p>
   <div class="scroll"><table>
-    <tr><th>Fichier</th><th>Taille</th><th></th></tr>
+    <tr><th>Fichier</th><th>Taille</th><th></th><th></th></tr>
     <?php foreach (array_slice($sauvegardes, 0, 60) as $s): ?>
-    <tr><td><?= h(basename($s)) ?></td><td><?= taille(filesize($s)) ?></td><td><a href="?sauvegarde=<?= h(basename($s)) ?>">Télécharger</a></td></tr>
+    <tr><td><?= h(basename($s)) ?></td><td><?= taille(filesize($s)) ?></td><td><a href="?sauvegarde=<?= h(basename($s)) ?>">Télécharger</a></td>
+      <td><?= formulaire_restaurer(array('action' => 'restaurer', 'fichier' => basename($s)), 'Restaurer au magasin') ?></td></tr>
     <?php endforeach; ?>
   </table></div>
+</section>
+
+<section id="drive">
+  <h2>Google Drive</h2>
+  <?php if (!drive_actif()): ?>
+    <p class="petit">Non configuré : voir sync/google_drive/LISEZMOI.md, puis renseignez 'drive' dans sync/cloud/config.php.</p>
+  <?php else: ?>
+    <p class="petit">Chaque sauvegarde reçue est copiée dans votre Drive (dossier « Sauvegardes BAH-MAROUF »).
+    Conservation : 60 jours, puis une par mois.</p>
+    <?php if ($driveAttente): ?>
+      <form method="post"><input type="hidden" name="csrf" value="<?= h(jeton()) ?>"><input type="hidden" name="action" value="drive_envoyer"><input type="hidden" name="onglet" value="drive">
+      <button><?= count($driveAttente) ?> sauvegarde(s) en attente : envoyer maintenant</button></form>
+    <?php endif; ?>
+    <?php if ($driveListe === null && !$driveListeErreur): ?>
+      <p><a href="?drive=1#drive">Afficher les sauvegardes présentes dans Drive</a></p>
+    <?php elseif ($driveListeErreur): ?>
+      <p class="petit" style="color:#c62828"><?= h($driveListeErreur) ?></p>
+    <?php else: ?>
+      <div class="scroll"><table>
+        <tr><th>Fichier dans Drive</th><th>Taille</th><th></th></tr>
+        <?php foreach ($driveListe as $d): ?>
+        <tr><td><?= h($d['nom']) ?></td><td><?= taille($d['taille']) ?></td>
+          <td><?= formulaire_restaurer(array('action' => 'drive_restaurer', 'id' => $d['id']), 'Restaurer au magasin') ?></td></tr>
+        <?php endforeach; if (!$driveListe) { echo '<tr><td colspan="3" class="petit">Aucune sauvegarde dans Drive pour le moment.</td></tr>'; } ?>
+      </table></div>
+    <?php endif; ?>
+  <?php endif; ?>
 </section>
 
 <section>
