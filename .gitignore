@@ -1,0 +1,9 @@
+# Fichiers contenant des mots de passe / clés : ne jamais envoyer sur GitHub
+admin/includes/db_config.php
+admin/api_magasin/config.php
+admin/includes/sms_config.php
+
+# Fichiers générés / journaux
+*.log
+admin/temp/*
+!admin/temp/.gitkeep

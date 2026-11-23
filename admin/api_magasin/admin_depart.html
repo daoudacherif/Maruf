@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Départ du stock — BAH - MAROUF</title>
+<style>
+:root{--vert:#2E8B57;--vf:#1f6b41;--vc:#e6f3ec;--rouge:#d9534f;--or:#f0ad4e;--bord:#ddd;--fond:#f2f4f3;--txt:#222;--txt2:#666}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--txt);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:linear-gradient(135deg,var(--vert),var(--vf));color:#fff;padding:16px 20px}
+header h1{margin:0;font-size:20px}
+main{max-width:980px;margin:0 auto;padding:18px}
+.carte{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:16px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:17px}
+label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
+input{width:100%;padding:11px 12px;border:2px solid var(--bord);border-radius:8px;font:inherit}
+input:focus{outline:0;border-color:var(--vert)}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:11px 18px;background:var(--vert);color:#fff;cursor:pointer}
+button:hover{background:var(--vf)} button.rouge{background:var(--rouge)} button:disabled{opacity:.45;cursor:not-allowed}
+.grille{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+@media(max-width:720px){.grille{grid-template-columns:1fr}}
+.muet{color:var(--txt2);font-size:13.5px}
+.msg{padding:10px 12px;border-radius:8px;margin:12px 0;font-weight:600}.msg.ok{background:var(--vc);color:var(--vf)}.msg.ko{background:#fdeceb;color:var(--rouge)}.msg.att{background:#fff6e5;color:#8a5a00}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 14px}
+th,td{padding:7px 8px;border-bottom:1px solid #eee;text-align:left}th{font-size:12px;text-transform:uppercase;color:var(--txt2)}
+.kpi{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}.kpi div{background:var(--vc);border-radius:10px;padding:10px 14px}.kpi b{display:block;font-size:20px;color:var(--vf)}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+</style>
+</head>
+<body>
+<header><h1>Départ du stock du magasin</h1></header>
+<main>
+<div class="carte" id="bloc-cle">
+  <h2>Accès administrateur</h2>
+  <label for="cle">Clé admin (cle_admin de config.php)</label>
+  <input id="cle" type="password" autocomplete="off">
+  <p><button id="entrer">Continuer</button></p>
+</div>
+
+<div id="contenu" hidden>
+  <div class="carte">
+    <h2>1. Le comptage de départ</h2>
+    <p class="muet">Le magasin démarre avec le stock <b>au moment du comptage physique</b>, puis on rejoue les ventes, arrivages et retours faits depuis (les magasiniers ne les ont pas servis dans l'application). Pensez à avoir vidé le magasin avant (vider_magasin.sql).</p>
+    <div class="grille">
+      <div><label for="date">Date du comptage</label><input id="date" type="date" value="2026-10-22"></div>
+      <div><label for="heure">Heure du comptage</label><input id="heure" type="time" value="08:56"></div>
+      <div><label for="prem">1re facture APRÈS le comptage (facultatif)</label><input id="prem" inputmode="numeric" placeholder="automatique"></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-weight:600"><input type="checkbox" id="sans" checked style="width:auto"> Départ vierge : ne reprendre AUCUNE facture, arrivage ni retour (le stock de l'inventaire est exact tel quel)</label>
+    <div class="actions"><button id="simuler">Simuler (rien n'est modifié)</button></div>
+    <div id="msg"></div>
+  </div>
+  <div class="carte" id="resultat" hidden></div>
+</div>
+</main>
+<script>
+(function () {
+'use strict';
+var cle = '';
+try { cle = sessionStorage.getItem('cle_admin') || ''; } catch (e) {}
+function $(i) { return document.getElementById(i); }
+function h(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function appel(corps) {
+  return fetch('./index.php?r=admin_depart_comptage', { method: 'POST', headers: { 'X-Admin': cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps), cache: 'no-store' }).then(function (r) {
+    return r.text().then(function (t) {
+      var j; try { j = JSON.parse(t); } catch (e) { throw new Error('Réponse illisible du serveur'); }
+      if (!r.ok || j.ok === false) { throw new Error(j.erreur || ('Erreur ' + r.status)); }
+      return j.resultat;
+    });
+  });
+}
+function msg(t, c) { $('msg').innerHTML = t ? '<div class="msg ' + c + '">' + h(t) + '</div>' : ''; }
+function corps(appliquer) {
+  var o = { date_comptage: $('date').value, heure_comptage: $('heure').value, appliquer: !!appliquer };
+  if ($('sans').checked) { o.sans_reprise = true; }
+  if (!$('sans').checked && $('prem').value.trim()) { o.premiere_facture = parseInt($('prem').value, 10); }
+  return o;
+}
+function table(cols, rows) {
+  if (!rows || !rows.length) { return '<p class="muet">Aucun.</p>'; }
+  return '<table><tr>' + cols.map(function (c) { return '<th>' + h(c[1]) + '</th>'; }).join('') + '</tr>' + rows.map(function (r) {
+    return '<tr>' + cols.map(function (c) { return '<td>' + h(r[c[0]]) + '</td>'; }).join('') + '</tr>';
+  }).join('') + '</table>';
+}
+function montrer(r) {
+  var el = $('resultat'); el.hidden = false;
+  var html = '<h2>' + (r.simulation ? '2. Résultat de la simulation' : '✔ Départ appliqué') + '</h2>' +
+    '<div class="kpi"><div><b>' + h(r.premiere_facture_apres_comptage) + '</b>1re facture après comptage</div><div><b>' + h(r.derniere_facture_reprise) + '</b>dernière facture reprise</div>' +
+    '<div><b>' + h(r.nb_factures_reprises) + '</b>factures reprises</div><div><b>' + h((r.arrivages_repris || []).length) + '</b>arrivages repris</div><div><b>' + h(r.articles_touches) + '</b>articles touchés</div></div>';
+  if (r.alerte) { html += '<p style="background:#fdecea;color:#b3261e;padding:10px;border-radius:8px;font-weight:600">⚠ ' + h(r.alerte) + '</p>'; }
+  html += '<p class="muet">Vérifiez : la 1re facture reprise doit être la première vendue APRÈS votre comptage. Dernières avant :</p>' + table([['numero', 'N°'], ['date_facture', 'Date']], r.dernieres_factures_avant);
+  html += '<p class="muet">Premières reprises :</p>' + table([['numero', 'N°'], ['date_facture', 'Date'], ['client', 'Client']], r.premieres_factures_reprises);
+  html += '<p class="muet">Arrivages repris : ' + h((r.arrivages_repris || []).join(', ') || 'aucun') + '</p>';
+  if (r.stock_negatif_au_comptage && r.stock_negatif_au_comptage.length) {
+    html += '<div class="msg att">Stock négatif au moment du comptage pour ces articles (la base était incohérente : à vérifier)</div>' +
+      table([['produit', 'Article'], ['stock_au_comptage', 'Au comptage'], ['stock_base_actuel', 'Base actuelle'], ['vendu', 'Vendu'], ['arrive', 'Arrivé'], ['retours', 'Retours']], r.stock_negatif_au_comptage);
+  }
+  if (r.ecarts_comptage_contre_base && r.ecarts_comptage_contre_base.length) {
+    html += '<p class="muet">Articles dont le stock du magasin après reprise diffère de la base de vente :</p>' +
+      table([['produit', 'Article'], ['comptage', 'Compté'], ['stock_magasin_apres_reprise', 'Magasin'], ['stock_base_actuel', 'Base'], ['ecart', 'Écart']], r.ecarts_comptage_contre_base);
+  }
+  if (r.simulation) {
+    html += '<div class="actions"><button class="rouge" id="appliquer">Appliquer le départ</button></div><p class="muet">Appliquer crée le stock de départ et les mouvements de reprise, signés « DEPART » et « REPRISE ». Faites-le une seule fois.</p>';
+  } else {
+    html += '<div class="msg ok">' + h(r.mouvements_crees) + ' mouvements créés. Les magasiniers peuvent commencer.</div>';
+  }
+  el.innerHTML = html;
+  var b = $('appliquer');
+  if (b) { b.onclick = function () {
+    if (!confirm('Appliquer le départ maintenant ?')) { return; }
+    b.disabled = true;
+    appel(corps(true)).then(montrer).catch(function (e) { b.disabled = false; msg(e.message, 'ko'); });
+  }; }
+}
+function ouvrir() { $('bloc-cle').hidden = true; $('contenu').hidden = false; try { sessionStorage.setItem('cle_admin', cle); } catch (e) {} }
+$('entrer').onclick = function () { cle = $('cle').value.trim(); if (cle) { ouvrir(); } };
+$('cle').onkeydown = function (e) { if (e.key === 'Enter') { $('entrer').onclick(); } };
+$('simuler').onclick = function () {
+  msg('', ''); $('simuler').disabled = true;
+  appel(corps(false)).then(montrer).catch(function (e) { msg(/patron/i.test(e.message) ? 'Clé admin incorrecte.' : e.message, 'ko'); }).then(function () { $('simuler').disabled = false; });
+};
+if (cle) { ouvrir(); }
+})();
+</script>
+</body>
+</html>

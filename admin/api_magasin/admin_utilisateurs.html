@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Gestion des magasiniers — BAH - MAROUF</title>
+<style>
+:root{--vert:#2E8B57;--vf:#1f6b41;--vc:#e6f3ec;--rouge:#d9534f;--or:#f0ad4e;--bord:#ddd;--fond:#f2f4f3;--txt:#222;--txt2:#666}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--txt);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:linear-gradient(135deg,var(--vert),var(--vf));color:#fff;padding:16px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{margin:0;font-size:20px;flex:1}
+main{max-width:980px;margin:0 auto;padding:18px}
+.carte{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:16px;margin-bottom:18px}
+h2{margin:0 0 12px;font-size:17px}
+label{display:block;font-weight:600;font-size:13px;margin:10px 0 4px}
+input{width:100%;padding:11px 12px;border:2px solid var(--bord);border-radius:8px;font:inherit}
+input:focus{outline:0;border-color:var(--vert)}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 16px;background:var(--vert);color:#fff;cursor:pointer}
+button:hover{background:var(--vf)} button.gris{background:#e3e7e5;color:#333} button.gris:hover{background:#d5dad7}
+button.rouge{background:var(--rouge)} button.petit{padding:6px 11px;font-size:13.5px}
+.grille{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end}
+@media(max-width:720px){.grille{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{padding:9px 8px;border-bottom:1px solid #eee;text-align:left;vertical-align:middle}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--txt2)}
+tr.inactif td{opacity:.55}
+.pastille{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--vc);color:var(--vf)}
+.pastille.off{background:#eee;color:#666}.pastille.bloc{background:#fdeceb;color:var(--rouge)}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.msg{padding:10px 12px;border-radius:8px;margin:10px 0;font-weight:600}.msg.ok{background:var(--vc);color:var(--vf)}.msg.ko{background:#fdeceb;color:var(--rouge)}
+.muet{color:var(--txt2);font-size:13.5px}
+#liste-mobile{display:none}
+@media(max-width:720px){table{display:none}#liste-mobile{display:block}
+ .u{border:1px solid var(--bord);border-radius:10px;padding:12px;margin:10px 0}.u.inactif{opacity:.6}}
+</style>
+</head>
+<body>
+<header><h1>Gestion des magasiniers</h1><span id="etat" class="muet" style="color:#fff"></span><button class="gris petit" id="quitter" hidden>Verrouiller</button></header>
+<main>
+
+<div class="carte" id="bloc-cle">
+  <h2>Accès administrateur</h2>
+  <p class="muet">Saisissez la clé admin (valeur <b>cle_admin</b> du fichier <b>config.php</b>). Elle n'est gardée que pendant cette visite.</p>
+  <label for="cle">Clé admin</label>
+  <input id="cle" type="password" autocomplete="off">
+  <p><button id="entrer">Ouvrir</button></p>
+</div>
+
+<div id="contenu" hidden>
+  <div class="carte">
+    <h2>Ajouter un magasinier / changer un code</h2>
+    <div class="grille">
+      <div><label for="nom">Nom</label><input id="nom" maxlength="100" placeholder="ex. MAMADOU"></div>
+      <div><label for="code">Code secret (4 chiffres minimum)</label><input id="code" inputmode="numeric" maxlength="12" autocomplete="off"></div>
+      <div><label for="code2">Confirmer le code</label><input id="code2" inputmode="numeric" maxlength="12" autocomplete="off"></div>
+      <div><button id="creer">Enregistrer</button></div>
+    </div>
+    <p class="muet">Si le nom existe déjà, son code est remplacé, son compte est réactivé et débloqué.</p>
+    <div id="msg"></div>
+  </div>
+
+  <div class="carte">
+    <h2>Magasiniers</h2>
+    <table><thead><tr><th>Nom</th><th>État</th><th>Dernière connexion</th><th>Gestes</th><th>Dernier geste</th><th>Actions</th></tr></thead><tbody id="corps"></tbody></table>
+    <div id="liste-mobile"></div>
+    <p class="muet" id="vide" hidden>Aucun magasinier pour l'instant.</p>
+  </div>
+</div>
+</main>
+
+<script>
+(function () {
+'use strict';
+var API = './index.php';
+var cle = '';
+try { cle = sessionStorage.getItem('cle_admin') || ''; } catch (e) {}
+function $(id) { return document.getElementById(id); }
+function h(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function appel(route, corps) {
+  var o = { method: corps ? 'POST' : 'GET', headers: { 'X-Admin': cle, 'Accept': 'application/json' }, cache: 'no-store' };
+  if (corps) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify(corps); }
+  return fetch(API + '?r=' + route, o).then(function (r) {
+    return r.text().then(function (t) {
+      var j; try { j = JSON.parse(t); } catch (e) { throw new Error('Réponse illisible (adresse de l\'API incorrecte ?)'); }
+      if (!r.ok || j.ok === false) { throw new Error(j.erreur || ('Erreur ' + r.status)); }
+      return j;
+    });
+  });
+}
+function msg(t, ok) { $('msg').innerHTML = t ? '<div class="msg ' + (ok ? 'ok' : 'ko') + '">' + h(t) + '</div>' : ''; }
+function date(d) { return d ? String(d).slice(0, 16).replace('T', ' ') : '—'; }
+
+function charger() {
+  return appel('admin_users').then(function (r) {
+    $('bloc-cle').hidden = true; $('contenu').hidden = false; $('quitter').hidden = false;
+    try { sessionStorage.setItem('cle_admin', cle); } catch (e) {}
+    var l = r.utilisateurs || [];
+    $('vide').hidden = l.length > 0;
+    $('etat').textContent = l.filter(function (u) { return u.actif == 1; }).length + ' actif(s)';
+    var now = Date.now();
+    function etat(u) {
+      if (u.actif != 1) { return '<span class="pastille off">Désactivé</span>'; }
+      if (u.bloque_jusqua && new Date(String(u.bloque_jusqua).replace(' ', 'T') + 'Z').getTime() > now) { return '<span class="pastille bloc">Bloqué</span>'; }
+      return '<span class="pastille">Actif</span>';
+    }
+    function actions(u) {
+      return '<div class="actions"><button class="petit gris" data-a="code" data-n="' + h(u.nom) + '">Changer le code</button>' +
+        (u.actif == 1 ? '<button class="petit gris" data-a="debloquer" data-id="' + u.id + '">Débloquer</button><button class="petit rouge" data-a="off" data-id="' + u.id + '" data-n="' + h(u.nom) + '">Désactiver</button>'
+                      : '<button class="petit" data-a="on" data-id="' + u.id + '">Réactiver</button>') + '</div>';
+    }
+    $('corps').innerHTML = l.map(function (u) {
+      return '<tr class="' + (u.actif == 1 ? '' : 'inactif') + '"><td><b>' + h(u.nom) + '</b></td><td>' + etat(u) + '</td><td>' + h(date(u.derniere_connexion)) + '</td><td>' + h(u.nb_gestes) + '</td><td>' + h(date(u.dernier_geste)) + '</td><td>' + actions(u) + '</td></tr>';
+    }).join('');
+    $('liste-mobile').innerHTML = l.map(function (u) {
+      return '<div class="u ' + (u.actif == 1 ? '' : 'inactif') + '"><b>' + h(u.nom) + '</b> ' + etat(u) + '<div class="muet">Connexion : ' + h(date(u.derniere_connexion)) + ' — ' + h(u.nb_gestes) + ' gestes</div>' + actions(u) + '</div>';
+    }).join('');
+  });
+}
+$('entrer').onclick = function () {
+  cle = $('cle').value.trim();
+  charger().catch(function (e) { cle = ''; alert(/patron|admin|refus|autoris/i.test(e.message) ? 'Clé admin incorrecte.' : e.message); });
+};
+$('cle').onkeydown = function (e) { if (e.key === 'Enter') { $('entrer').onclick(); } };
+$('quitter').onclick = function () { try { sessionStorage.removeItem('cle_admin'); } catch (e) {} location.reload(); };
+
+$('creer').onclick = function () {
+  var nom = $('nom').value.trim(), code = $('code').value, c2 = $('code2').value;
+  if (!nom) { return msg('Indiquez le nom.', false); }
+  if (!/^\d{4,12}$/.test(code)) { return msg('Le code doit contenir 4 à 12 chiffres.', false); }
+  if (code !== c2) { return msg('Les deux codes sont différents.', false); }
+  $('creer').disabled = true;
+  appel('admin_creer_magasinier', { nom: nom, code: code }).then(function () {
+    msg('« ' + nom + ' » enregistré. Donnez-lui son code en main propre.', true);
+    $('nom').value = ''; $('code').value = ''; $('code2').value = ''; return charger();
+  }).catch(function (e) { msg(e.message, false); }).then(function () { $('creer').disabled = false; });
+};
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button[data-a]'); if (!b) { return; }
+  var a = b.getAttribute('data-a'), id = Number(b.getAttribute('data-id')), n = b.getAttribute('data-n');
+  if (a === 'code') { $('nom').value = n; $('code').value = ''; $('code2').value = ''; $('code').focus(); window.scrollTo(0, 0); msg('Saisissez le nouveau code de « ' + n + ' ».', true); return; }
+  if (a === 'off' && !confirm('Désactiver « ' + n + ' » ? Il sera déconnecté de ses téléphones. Son historique est conservé.')) { return; }
+  var route = a === 'debloquer' ? 'admin_user_debloquer' : 'admin_user_actif';
+  appel(route, a === 'debloquer' ? { id: id } : { id: id, actif: a === 'on' ? 1 : 0 }).then(charger).catch(function (er) { alert(er.message); });
+});
+if (cle) { charger().catch(function () { cle = ''; }); }
+})();
+</script>
+</body>
+</html>

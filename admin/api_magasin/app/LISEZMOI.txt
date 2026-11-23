@@ -1,0 +1,10 @@
+APPLICATION TÉLÉPHONE DU MAGASINIER
+===================================
+1. Mettre TOUT le contenu de ce dossier "app" dans :  admin/api_magasin/app/
+   (index.html, app.js, style.css, sw.js, manifest.json, config.js, jsQR.js, dossier icons)
+2. config.js : l'adresse de l'API est "../index.php" (= admin/api_magasin/index.php). Ne changer que si votre dossier est différent.
+3. Sur chaque téléphone (Chrome) ouvrir :  https://VOTRE-SITE/admin/api_magasin/app/
+   puis menu ⋮ > "Ajouter à l'écran d'accueil". Le https est obligatoire pour la caméra.
+4. Connexion : nom + code créés avec admin_creer_magasinier. La session reste ouverte (72 h).
+Hors réseau : les gestes sont gardés sur le téléphone ("X à envoyer") et partent tout seuls au retour du réseau.
+Après chaque mise à jour des fichiers : fermer et rouvrir l'application deux fois.
