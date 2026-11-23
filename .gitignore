@@ -12,3 +12,7 @@ admin/temp/*
 sync/cloud/config.php
 sync/agent_config.php
 sync/publication_config.php
+
+# Configurations des clients (clés) et paquets fabriqués
+installer/clients/*.json
+!installer/clients/exemple.json

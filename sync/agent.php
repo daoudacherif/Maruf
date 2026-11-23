@@ -497,8 +497,12 @@ function importer_local($f)
     file_put_contents($opt, "[client]\nuser={$c['user']}\npassword=\"" . addcslashes($c['pass'], '"\\') . "\"\nhost={$c['host']}\nport={$c['port']}\n");
     $cmd = '"' . rtrim($CFG['mariadb_bin'], '/\\') . '/mariadb.exe" --defaults-extra-file="' . $opt . '" --default-character-set=utf8mb4 ' . escapeshellarg($c['name']);
     $p = proc_open($cmd, array(0 => array('pipe', 'r'), 2 => array('pipe', 'w')), $tubes, null, null, array('bypass_shell' => true));
+    // Ligne par ligne, en retirant les DEFINER : les objets appartiendront au compte qui restaure
     $gz = gzopen($f, 'rb');
-    while (!gzeof($gz)) { if (@fwrite($tubes[0], gzread($gz, 262144)) === false) { break; } }
+    while (($ligne = gzgets($gz)) !== false) {
+        if (stripos($ligne, 'DEFINER') !== false) { $ligne = preg_replace('/DEFINER\s*=\s*`[^`]*`@`[^`]*`/i', '', $ligne); }
+        if (@fwrite($tubes[0], $ligne) === false) { break; }
+    }
     gzclose($gz);
     fclose($tubes[0]);
     $err = stream_get_contents($tubes[2]);

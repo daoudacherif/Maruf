@@ -1,0 +1,11 @@
+{
+  "nom": "BAH - MAROUF",
+  "serveur": "https://mondomaine.com/sync/cloud/api.php",
+  "cle": "la même valeur que cle_boutique dans sync/cloud/config.php (64 caractères hexadécimaux)",
+  "lien_public": "https://mondomaine.com",
+  "sms": {
+    "service_id": "",
+    "secret_token": "",
+    "sender_name": "BAHMAROUF"
+  }
+}

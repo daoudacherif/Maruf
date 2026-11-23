@@ -1,0 +1,61 @@
+; Configuration PHP BAH - MAROUF (générée par l'installateur : {RACINE} est remplacé)
+[PHP]
+engine = On
+short_open_tag = Off
+precision = 14
+output_buffering = 4096
+max_execution_time = 300
+max_input_time = 120
+memory_limit = 512M
+max_input_vars = 5000
+post_max_size = 64M
+upload_max_filesize = 64M
+default_charset = "UTF-8"
+file_uploads = On
+allow_url_fopen = On
+
+; Les erreurs ne s'affichent pas aux utilisateurs : elles vont dans le journal,
+; envoyé au tableau de bord de maintenance à chaque synchronisation.
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+error_log = "{RACINE}/donnees/journaux/php_errors.log"
+
+extension_dir = "{RACINE}/runtime/php/ext"
+extension=curl
+extension=fileinfo
+extension=gd
+extension=intl
+extension=mbstring
+extension=mysqli
+extension=openssl
+extension=pdo_mysql
+extension=zip
+extension=sockets
+
+[Date]
+date.timezone = Africa/Conakry
+
+[curl]
+curl.cainfo = "{RACINE}/runtime/cacert.pem"
+[openssl]
+openssl.cafile = "{RACINE}/runtime/cacert.pem"
+
+[Session]
+session.save_handler = files
+session.save_path = "{RACINE}/donnees/sessions"
+session.use_strict_mode = 1
+session.cookie_httponly = 1
+session.gc_maxlifetime = 43200
+session.gc_probability = 1
+session.gc_divisor = 100
+
+[opcache]
+zend_extension=opcache
+opcache.enable = 1
+opcache.enable_cli = 0
+opcache.memory_consumption = 64
+; Les mises à jour remplacent les fichiers : on vérifie leur date
+opcache.validate_timestamps = 1
+opcache.revalidate_freq = 2

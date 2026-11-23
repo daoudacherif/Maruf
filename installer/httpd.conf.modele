@@ -1,0 +1,77 @@
+# Configuration Apache BAH - MAROUF (générée par l'installateur : {RACINE} et {PORT} sont remplacés)
+Define RACINE "{RACINE}"
+ServerRoot "${RACINE}/runtime/apache"
+# Écoute sur toutes les cartes réseau : les téléphones et tablettes du magasin se connectent par le Wi-Fi
+Listen {PORT}
+ServerName localhost:{PORT}
+
+LoadModule actions_module modules/mod_actions.so
+LoadModule alias_module modules/mod_alias.so
+LoadModule authz_core_module modules/mod_authz_core.so
+LoadModule authz_host_module modules/mod_authz_host.so
+LoadModule dir_module modules/mod_dir.so
+LoadModule env_module modules/mod_env.so
+LoadModule headers_module modules/mod_headers.so
+LoadModule log_config_module modules/mod_log_config.so
+LoadModule mime_module modules/mod_mime.so
+LoadModule rewrite_module modules/mod_rewrite.so
+LoadModule setenvif_module modules/mod_setenvif.so
+LoadModule deflate_module modules/mod_deflate.so
+LoadModule filter_module modules/mod_filter.so
+
+PHPIniDir "${RACINE}/runtime/php"
+LoadFile "${RACINE}/runtime/php/php8ts.dll"
+LoadFile "${RACINE}/runtime/php/libcrypto-3-x64.dll"
+LoadFile "${RACINE}/runtime/php/libssl-3-x64.dll"
+LoadFile "${RACINE}/runtime/php/libssh2.dll"
+LoadFile "${RACINE}/runtime/php/nghttp2.dll"
+LoadFile "${RACINE}/runtime/php/libsqlite3.dll"
+LoadFile "${RACINE}/runtime/php/icuuc71.dll"
+LoadFile "${RACINE}/runtime/php/icuin71.dll"
+LoadFile "${RACINE}/runtime/php/icudt71.dll"
+LoadModule php_module "${RACINE}/runtime/php/php8apache2_4.dll"
+<FilesMatch "\.php$">
+    SetHandler application/x-httpd-php
+</FilesMatch>
+
+ServerAdmin admin@localhost
+ServerTokens Prod
+ServerSignature Off
+TraceEnable Off
+
+# « app » est une jonction vers releases\<version> : les mises à jour basculent sans arrêter Apache
+DocumentRoot "${RACINE}/app"
+<Directory />
+    AllowOverride None
+    Require all denied
+</Directory>
+<Directory "${RACINE}/app">
+    Options -Indexes +FollowSymLinks
+    AllowOverride All
+    Require all granted
+</Directory>
+# Fichiers internes jamais servis
+<FilesMatch "^(\.git|\.ht|.*\.(sql|log|md|ps1|iss|modele|json\.sample))">
+    Require all denied
+</FilesMatch>
+
+DirectoryIndex index.php index.html
+ErrorLog "${RACINE}/donnees/journaux/apache_error.log"
+LogLevel warn
+LogFormat "%h %t \"%r\" %>s %b" court
+CustomLog "${RACINE}/donnees/journaux/apache_acces.log" court
+TypesConfig conf/mime.types
+AddType application/javascript .js
+AddType application/json .json
+
+# Fenêtres d'attente adaptées aux petites machines
+Timeout 300
+KeepAlive On
+MaxKeepAliveRequests 200
+KeepAliveTimeout 5
+ThreadsPerChild 64
+MaxConnectionsPerChild 0
+AcceptFilter http none
+AcceptFilter https none
+EnableSendfile Off
+EnableMMAP Off
