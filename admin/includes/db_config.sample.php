@@ -13,6 +13,9 @@ return array(
     // Vide = adresse de la page en cours.
     'lien_public' => '',
 
+    // PC du magasin : dossier des données de l'installation (état de la synchronisation). Vide ailleurs.
+    'dossier_donnees' => '',
+
     // true UNIQUEMENT sur la copie en ligne : consultation seule, la base refuse les écritures.
     'lecture_seule' => false,
 );

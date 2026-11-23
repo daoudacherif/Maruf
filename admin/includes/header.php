@@ -80,6 +80,20 @@
     </li>
     <?php endif; ?>
     
+    <?php
+    // État de la synchronisation avec l'hébergement (uniquement sur le PC du magasin)
+    require_once __DIR__ . '/sync_statut.php';
+    $badgeSync = marouf_badge_sync();
+    if ($badgeSync):
+    ?>
+    <li class="">
+      <a title="Synchronisation et connexion des appareils" href="appareils.php">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:<?php echo $badgeSync[0]; ?>;margin-right:5px"></span>
+        <span class="text"><?php echo htmlspecialchars($badgeSync[1]); ?></span>
+      </a>
+    </li>
+    <?php endif; ?>
+
     <!-- Déconnexion (pour tous les utilisateurs) -->
     <li class="">
       <a title="" href="logout.php">
