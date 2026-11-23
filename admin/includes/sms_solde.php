@@ -42,7 +42,7 @@ function sms_solde_deja_envoyes($con, $masterId)
     try {
         $masterId = (int)$masterId;
         $r = mysqli_query($con, "SELECT OpKey, MAX(CreatedAt) AS quand FROM tblsms_log
-                                 WHERE CustomerMasterID = $masterId AND Success = 1 AND OpKey <> '' GROUP BY OpKey");
+                                 WHERE CustomerMasterID = $masterId AND (Success = 1 OR Pending = 1) AND OpKey <> '' GROUP BY OpKey");
         if ($r) {
             while ($x = mysqli_fetch_assoc($r)) {
                 // un même SMS peut couvrir plusieurs mouvements (ex. un retour de plusieurs articles) : codes séparés par |
@@ -55,8 +55,12 @@ function sms_solde_deja_envoyes($con, $masterId)
     return $res;
 }
 
-function sms_solde_journal($con, $masterId, $numero, $type, $montant, $message, $ok, $code, $erreur, $opKey = '')
+// Crée / met à niveau la table des SMS (journal + file d'attente hors connexion)
+function sms_solde_table($con)
 {
+    static $fait = false;
+    if ($fait) { return; }
+    $fait = true;
     @mysqli_query($con, "CREATE TABLE IF NOT EXISTS tblsms_log (
         ID INT AUTO_INCREMENT PRIMARY KEY,
         CustomerMasterID INT NULL,
@@ -71,28 +75,115 @@ function sms_solde_journal($con, $masterId, $numero, $type, $montant, $message, 
         CreatedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_client (CustomerMasterID, CreatedAt)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-    $st = @mysqli_prepare($con, "INSERT INTO tblsms_log (CustomerMasterID, OpKey, Phone, OperationType, Amount, Message, Success, HttpCode, ErrorText) VALUES (?,?,?,?,?,?,?,?,?)");
+    // File d'attente : un SMS non parti faute de réseau est renvoyé à la connexion suivante
+    @mysqli_query($con, "ALTER TABLE tblsms_log
+        ADD COLUMN IF NOT EXISTS Pending TINYINT(1) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS Attempts INT NOT NULL DEFAULT 1,
+        ADD COLUMN IF NOT EXISTS SentAt DATETIME NULL,
+        ADD INDEX IF NOT EXISTS idx_pending (Pending, ID)");
+}
+
+function sms_solde_journal($con, $masterId, $numero, $type, $montant, $message, $ok, $code, $erreur, $opKey = '', $enAttente = false)
+{
+    sms_solde_table($con);
+    $st = @mysqli_prepare($con, "INSERT INTO tblsms_log (CustomerMasterID, OpKey, Phone, OperationType, Amount, Message, Success, HttpCode, ErrorText, Pending, SentAt)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?, IF(? = 1, NOW(), NULL))");
     if (!$st) { return; }
-    $mid = $masterId > 0 ? (int)$masterId : null;
-    $okI = $ok ? 1 : 0;
-    $err = $erreur !== '' ? substr($erreur, 0, 250) : null;
-    $key = substr((string)$opKey, 0, 255);
-    mysqli_stmt_bind_param($st, 'isssdsiis', $mid, $key, $numero, $type, $montant, $message, $okI, $code, $err);
+    $mid  = $masterId > 0 ? (int)$masterId : null;
+    $okI  = $ok ? 1 : 0;
+    $pend = (!$ok && $enAttente) ? 1 : 0;
+    $err  = $erreur !== '' ? substr($erreur, 0, 250) : null;
+    $key  = substr((string)$opKey, 0, 255);
+    mysqli_stmt_bind_param($st, 'isssdsiisii', $mid, $key, $numero, $type, $montant, $message, $okI, $code, $err, $pend, $okI);
     @mysqli_stmt_execute($st);
     mysqli_stmt_close($st);
 }
 
+// Configuration Nimba, ou null si les SMS ne sont pas configurés / désactivés
+function sms_solde_config()
+{
+    $cfgFile = __DIR__ . '/sms_config.php';
+    if (!is_file($cfgFile)) { return null; }
+    $cfg = include $cfgFile;
+    if (empty($cfg['actif']) || empty($cfg['service_id']) || empty($cfg['secret_token']) || empty($cfg['sender_name'])) { return null; }
+    return $cfg;
+}
+
+/**
+ * Envoi d'un SMS par Nimba. Délai court pour ne jamais bloquer l'écran.
+ * @return array(int code HTTP (0 = pas de réseau), string erreur)
+ */
+function sms_nimba_envoyer($cfg, $numero, $message)
+{
+    $postData = json_encode(array('sender_name' => $cfg['sender_name'], 'to' => array($numero), 'message' => $message));
+    $ch = curl_init('https://api.nimbasms.com/v1/messages');
+    curl_setopt_array($ch, array(
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => $postData,
+        CURLOPT_HTTPHEADER     => array(
+            'Authorization: Basic ' . base64_encode($cfg['service_id'] . ':' . $cfg['secret_token']),
+            'Content-Type: application/json',
+        ),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_TIMEOUT        => 8,
+    ));
+    curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err  = curl_error($ch);
+    curl_close($ch);
+    return array($code, $err);
+}
+
+// Échec à réessayer plus tard ? (pas de réseau, serveur indisponible, trop de demandes)
+function sms_echec_temporaire($code)
+{
+    return $code === 0 || $code === 408 || $code === 429 || $code >= 500;
+}
+
+/**
+ * Renvoie les SMS restés en attente (appelé par la synchronisation dès que la connexion revient).
+ * Les SMS de plus de 7 jours ne sont plus envoyés (information devenue trop ancienne).
+ * @return array('envoyes' => n, 'echecs' => n, 'restants' => n)
+ */
+function sms_outbox_envoyer($con, $max = 50)
+{
+    $bilan = array('envoyes' => 0, 'echecs' => 0, 'restants' => 0);
+    sms_solde_table($con);
+    $cfg = sms_solde_config();
+    if (!$cfg) { return $bilan; }
+    @mysqli_query($con, "UPDATE tblsms_log SET Pending = 0, ErrorText = 'abandonné : plus de 7 jours en attente'
+                         WHERE Pending = 1 AND CreatedAt < NOW() - INTERVAL 7 DAY");
+    $r = mysqli_query($con, "SELECT ID, Phone, Message FROM tblsms_log WHERE Pending = 1 ORDER BY ID LIMIT " . (int)$max);
+    while ($r && ($x = mysqli_fetch_assoc($r))) {
+        list($code, $err) = sms_nimba_envoyer($cfg, $x['Phone'], $x['Message']);
+        $id = (int)$x['ID'];
+        if ($code === 201) {
+            mysqli_query($con, "UPDATE tblsms_log SET Success = 1, Pending = 0, HttpCode = 201, ErrorText = NULL, SentAt = NOW(), Attempts = Attempts + 1 WHERE ID = $id");
+            $bilan['envoyes']++;
+        } elseif (sms_echec_temporaire($code)) {
+            $e = mysqli_real_escape_string($con, substr($err !== '' ? $err : 'HTTP ' . $code, 0, 250));
+            mysqli_query($con, "UPDATE tblsms_log SET HttpCode = $code, ErrorText = '$e', Attempts = Attempts + 1 WHERE ID = $id");
+            if ($code === 0) { break; }   // toujours pas de réseau : inutile d'insister
+        } else {
+            mysqli_query($con, "UPDATE tblsms_log SET Pending = 0, HttpCode = $code, ErrorText = 'refusé par Nimba (HTTP $code)', Attempts = Attempts + 1 WHERE ID = $id");
+            $bilan['echecs']++;
+        }
+    }
+    $r = mysqli_query($con, "SELECT COUNT(*) FROM tblsms_log WHERE Pending = 1");
+    $bilan['restants'] = $r ? (int)mysqli_fetch_row($r)[0] : 0;
+    return $bilan;
+}
+
 /**
  * @param string $type  versement | depot_avance | remboursement_avance | retour | usage_avance
- * @return bool true si le SMS a été accepté par Nimba
+ * @return bool true si le SMS a été accepté par Nimba (false s'il est en attente de réseau)
  */
 function sms_solde_client($con, $type, $montant, $reference = '', $masterId = 0, $contactSecours = '', $opKey = '', $dateOp = '')
 {
     try {
-        $cfgFile = __DIR__ . '/sms_config.php';
-        if (!is_file($cfgFile)) { return false; }
-        $cfg = include $cfgFile;
-        if (empty($cfg['actif']) || empty($cfg['service_id']) || empty($cfg['secret_token']) || empty($cfg['sender_name'])) { return false; }
+        $cfg = sms_solde_config();
+        if (!$cfg) { return false; }
 
         // Solde FRAIS lu en base (l'opération vient d'être validée)
         $masterId = (int)$masterId;
@@ -152,28 +243,13 @@ function sms_solde_client($con, $type, $montant, $reference = '', $masterId = 0,
 
         $message = sms_solde_sans_accents("BAH - MAROUF: $nom, $phrase. Solde actuel: $solde. Merci.");
 
-        // Envoi Nimba : délai court pour ne jamais bloquer l'écran de l'administrateur
-        $postData = json_encode(array('sender_name' => $cfg['sender_name'], 'to' => array($numero), 'message' => $message));
-        $ch = curl_init('https://api.nimbasms.com/v1/messages');
-        curl_setopt_array($ch, array(
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $postData,
-            CURLOPT_HTTPHEADER     => array(
-                'Authorization: Basic ' . base64_encode($cfg['service_id'] . ':' . $cfg['secret_token']),
-                'Content-Type: application/json',
-            ),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_TIMEOUT        => 8,
-        ));
-        curl_exec($ch);
-        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err  = curl_error($ch);
-        curl_close($ch);
-
+        // Envoi Nimba ; sans réseau, le SMS est mis en file d'attente et partira à la prochaine connexion
+        list($code, $err) = sms_nimba_envoyer($cfg, $numero, $message);
         $ok = ($code === 201);
-        sms_solde_journal($con, (int)$cm['id'], $numero, $type, $montant, $message, $ok, $code, $ok ? '' : ($err !== '' ? $err : 'HTTP ' . $code), $opKey);
-        if (!$ok) { error_log("SMS solde client: échec HTTP $code $err"); }
+        $attente = !$ok && sms_echec_temporaire($code);
+        sms_solde_journal($con, (int)$cm['id'], $numero, $type, $montant, $message, $ok, $code,
+                          $ok ? '' : ($attente ? 'en attente de réseau' : ($err !== '' ? $err : 'HTTP ' . $code)), $opKey, $attente);
+        if (!$ok && !$attente) { error_log("SMS solde client: échec HTTP $code $err"); }
         return $ok;
     } catch (Throwable $e) {
         error_log('SMS solde client: ' . $e->getMessage());

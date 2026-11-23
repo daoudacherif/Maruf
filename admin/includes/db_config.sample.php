@@ -7,4 +7,12 @@ return array(
     'pass' => 'MOT_DE_PASSE_BDD',
     'name' => 'NOM_DE_LA_BDD',
     'port' => 3306,
+
+    // Adresse de la copie en ligne, utilisée dans les liens envoyés aux clients
+    // (factures, proformas, signatures). Ex. 'https://marouf.mondomaine.com'
+    // Vide = adresse de la page en cours.
+    'lien_public' => '',
+
+    // true UNIQUEMENT sur la copie en ligne : consultation seule, la base refuse les écritures.
+    'lecture_seule' => false,
 );

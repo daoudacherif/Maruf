@@ -834,16 +834,17 @@ if (!$allResults) {
 
 <script>
 $(document).ready(function() {
-    if ($.fn.DataTable.isDataTable('.data-table')) {
-        $('.data-table').DataTable().destroy();
-    }
+    // DataTables 1.9.4 : on détruit l'éventuelle table déjà créée par matrix.tables.js
+    $('.data-table').each(function () {
+      if ($.fn.dataTable.fnIsDataTable(this)) { $(this).dataTable().fnDestroy(); }
+    });
     $('.data-table').dataTable({
-        "destroy": true,
-        "pageLength": 500,
-        "lengthMenu": [[50, 100, 250, 500, -1], [50, 100, 250, 500, "Tous"]],
-        "order": [[7, "asc"]],
-        "language": {
-            "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/French.json"
+        "bDestroy": true,
+        "iDisplayLength": 500,
+        "aLengthMenu": [[50, 100, 250, 500, -1], [50, 100, 250, 500, "Tous"]],
+        "aaSorting": [[7, "asc"]],
+        "oLanguage": {
+            "sUrl": "js/datatables-fr.json"
         }
     });
     $('.tip-top').tooltip({ placement: 'top' });

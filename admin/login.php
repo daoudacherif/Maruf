@@ -63,12 +63,9 @@ if(isset($_POST['login']))
   <meta name="theme-color" content="#fffaf3">
 
   <!-- Polices (identiques à la page d'accueil) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Icônes -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha512-iecdLmaskl7CVkqkXNQ/ZH/XLlvWZOJyj7Yy7tcenmpD1ypASozpmT/E0iPtmFIB46ZmdtAc9eNBvH0H/ZpiBw==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  <link rel="stylesheet" href="css/font-awesome.min.css">
 
   <?php include_once('includes/responsive.php'); ?>
 
@@ -444,8 +441,8 @@ if(isset($_POST['login']))
         <h3>Vos magasins,<br>sous contrôle.</h3>
         <p>Gérez vos stocks, vos ventes et vos prix en toute simplicité.</p>
         <div class="puces-marque">
-          <span class="puce-marque"><i class="fas fa-store"></i>Sonfonia T7</span>
-          <span class="puce-marque"><i class="fas fa-boxes"></i>Matériaux de construction</span>
+          <span class="puce-marque"><i class="fa fa-building"></i>Sonfonia T7</span>
+          <span class="puce-marque"><i class="fa fa-cubes"></i>Matériaux de construction</span>
         </div>
       </div>
     </aside>
@@ -460,7 +457,7 @@ if(isset($_POST['login']))
         </div>
       </div>
 
-      <span class="salutation"><i class="fas fa-sun"></i><span id="texteSalutation">Bonjour</span></span>
+      <span class="salutation"><i class="fa fa-sun-o"></i><span id="texteSalutation">Bonjour</span></span>
 
       <h1>Heureux de vous revoir</h1>
       <p class="aide">Connectez-vous à votre espace administrateur pour gérer vos stocks et vos ventes.</p>
@@ -469,7 +466,7 @@ if(isset($_POST['login']))
         <div class="champ">
           <label for="adminname">Nom d'administrateur</label>
           <div class="champ-icone">
-            <i class="fas fa-user"></i>
+            <i class="fa fa-user"></i>
             <input type="text" id="adminname" name="adminname" placeholder="Votre nom d'administrateur" required autofocus />
           </div>
         </div>
@@ -477,28 +474,28 @@ if(isset($_POST['login']))
         <div class="champ">
           <label for="password">Mot de passe</label>
           <div class="champ-icone">
-            <i class="fas fa-lock"></i>
+            <i class="fa fa-lock"></i>
             <input type="password" id="password" name="password" placeholder="Votre mot de passe" required />
             <button type="button" class="voir-mdp" id="voirMdp" aria-label="Afficher le mot de passe">
-              <i class="fas fa-eye"></i>
+              <i class="fa fa-eye"></i>
             </button>
           </div>
           <span class="avertissement-maj" id="avertissementMaj">
-            <i class="fas fa-triangle-exclamation"></i> Verrouillage majuscules activé
+            <i class="fa fa-exclamation-triangle"></i> Verrouillage majuscules activé
           </span>
         </div>
 
         <button type="submit" name="login" value="Se connecter" class="btn-connexion">
-          <i class="fas fa-right-to-bracket"></i> Se connecter
+          <i class="fa fa-sign-in"></i> Se connecter
         </button>
       </form>
 
       <div class="pied-form">
         <a href="../index.php" class="lien-accueil">
-          <i class="fas fa-arrow-left"></i> Retour à l'accueil
+          <i class="fa fa-arrow-left"></i> Retour à l'accueil
         </a>
         <span class="mention-securite">
-          <i class="fas fa-shield-halved"></i> Accès réservé au personnel
+          <i class="fa fa-shield"></i> Accès réservé au personnel
         </span>
       </div>
     </section>
@@ -512,10 +509,10 @@ if(isset($_POST['login']))
       const icone = document.querySelector('.salutation i');
       if (heure >= 18 || heure < 5) {
         texte.textContent = 'Bonsoir';
-        icone.className = 'fas fa-moon';
+        icone.className = 'fa fa-moon-o';
       } else {
         texte.textContent = 'Bonjour';
-        icone.className = 'fas fa-sun';
+        icone.className = 'fa fa-sun-o';
       }
     })();
 
@@ -527,7 +524,7 @@ if(isset($_POST['login']))
       voirMdp.addEventListener('click', () => {
         const visible = champMdp.type === 'text';
         champMdp.type = visible ? 'password' : 'text';
-        voirMdp.innerHTML = visible ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
+        voirMdp.innerHTML = visible ? '<i class="fa fa-eye"></i>' : '<i class="fa fa-eye-slash"></i>';
         voirMdp.setAttribute('aria-label', visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe');
       });
 

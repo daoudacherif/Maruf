@@ -7,3 +7,8 @@ admin/includes/sms_config.php
 *.log
 admin/temp/*
 !admin/temp/.gitkeep
+
+# Synchronisation : clés et état locaux
+sync/cloud/config.php
+sync/agent_config.php
+sync/publication_config.php

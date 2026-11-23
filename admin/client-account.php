@@ -195,7 +195,13 @@ $res = mysqli_query($con, $sql);
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <?php include_once('includes/cs.php'); ?>
   <?php include_once('includes/responsive.php'); ?>
-  <link rel="stylesheet" href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
+  <style>
+    /* Menu d'autocomplétion (jQuery UI local) */
+    .ui-autocomplete { position: absolute; z-index: 9999; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid #ccc; list-style: none; margin: 0; padding: 2px 0; box-shadow: 0 4px 10px rgba(0,0,0,.15); }
+    .ui-autocomplete .ui-menu-item a { display: block; padding: 5px 10px; color: #333; text-decoration: none; cursor: pointer; }
+    .ui-autocomplete .ui-menu-item a.ui-state-hover, .ui-autocomplete .ui-menu-item a.ui-state-focus, .ui-autocomplete .ui-menu-item a:hover { background: #28b779; color: #fff; }
+    .ui-helper-hidden-accessible { display: none; }
+  </style>
   <style>
     .advance-positive { color: #28a745; font-weight: bold; }
     .advance-zero     { color: #6c757d; }
@@ -681,7 +687,7 @@ $res = mysqli_query($con, $sql);
 <?php include_once('includes/footer.php'); ?>
 
 <script src="js/jquery.min.js"></script>
-<script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
+<script src="js/jquery.ui.custom.js"></script>
 <script src="js/bootstrap.min.js"></script>
 <script src="js/jquery.uniform.js"></script>
 <script src="js/select2.min.js"></script>
@@ -692,14 +698,15 @@ $res = mysqli_query($con, $sql);
 <script type="text/javascript">
 $(document).ready(function() {
 
-  if ($.fn.DataTable.isDataTable('.data-table')) {
-    $('.data-table').DataTable().destroy();
-  }
+  // DataTables 1.9.4 : on détruit l'éventuelle table déjà créée par matrix.tables.js
+  $('.data-table').each(function () {
+    if ($.fn.dataTable.fnIsDataTable(this)) { $(this).dataTable().fnDestroy(); }
+  });
   $('.data-table').dataTable({
-    "destroy"    : true,
-    "pageLength" : 50,
-    "lengthMenu" : [[25, 50, 100, -1], [25, 50, 100, "Tous"]],
-    "language"   : { "url": "//cdn.datatables.net/plug-ins/1.10.24/i18n/French.json" }
+    "bDestroy"      : true,
+    "iDisplayLength": 50,
+    "aLengthMenu"   : [[25, 50, 100, -1], [25, 50, 100, "Tous"]],
+    "oLanguage"     : { "sUrl": "js/datatables-fr.json" }
   });
 
   // Autocomplete

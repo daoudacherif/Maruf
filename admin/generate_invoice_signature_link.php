@@ -55,7 +55,7 @@ if ($existingQuery && mysqli_num_rows($existingQuery) > 0) {
 
 $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $host = $_SERVER['HTTP_HOST'];
-$signatureUrl = $protocol . '://' . $host . '/admin/signer_invoice.php?token=' . $token;
+$signatureUrl = marouf_lien_public('admin/signer_invoice.php?token=' . $token);
 
 header('Content-Type: application/json');
 echo json_encode([

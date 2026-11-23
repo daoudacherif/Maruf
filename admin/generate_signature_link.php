@@ -61,7 +61,7 @@ if ($existingQuery && mysqli_num_rows($existingQuery) > 0) {
 // Générer l'URL complète
 $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
 $host = $_SERVER['HTTP_HOST'];
-$signatureUrl = $protocol . '://' . $host . '/admin/signer_proforma.php?token=' . $token;
+$signatureUrl = marouf_lien_public('admin/signer_proforma.php?token=' . $token);
 
 header('Content-Type: application/json');
 echo json_encode([

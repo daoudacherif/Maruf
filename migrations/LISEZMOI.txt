@@ -1,0 +1,2 @@
+-- Migrations de la base, appliquées automatiquement au magasin lors d'une mise à jour.
+-- Nommez-les dans l'ordre : 001_description.sql, 002_..., chacune une seule fois.

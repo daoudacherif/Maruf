@@ -1,0 +1,5 @@
+# Serveur de synchronisation : seuls api.php et index.php sont publics
+Require all granted
+<FilesMatch "^(lib|config|config\.sample)\.php$">
+    Require all denied
+</FilesMatch>

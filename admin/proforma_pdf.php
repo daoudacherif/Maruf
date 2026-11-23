@@ -228,7 +228,7 @@ file_put_contents($pdfPath, $html);
 
 // Retourner l'URL
 $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http';
-$fullUrl = $protocol . '://' . $_SERVER['HTTP_HOST'] . '/admin/' . $pdfPath;
+$fullUrl = marouf_lien_public('admin/' . $pdfPath);
 
 header('Content-Type: application/json');
 echo json_encode([

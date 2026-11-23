@@ -2,9 +2,10 @@
 session_start();
 include('includes/dbconnection.php');
 
-$token = isset($_GET['token']) ? $_GET['token'] : '';
+$token = isset($_GET['token']) ? strtolower(trim($_GET['token'])) : '';
 
-if (empty($token)) {
+// Un lien valide contient exactement 64 caractères hexadécimaux (protège la requête SQL)
+if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
     die('Lien invalide');
 }
 
@@ -12,7 +13,16 @@ if (empty($token)) {
 $tokenQuery = mysqli_query($con, "SELECT * FROM tbl_invoice_signatures WHERE token='$token' AND signed_at IS NULL");
 
 if (!$tokenQuery || mysqli_num_rows($tokenQuery) === 0) {
-    die('Ce lien de signature est invalide ou a déjà été utilisé.');
+    $table = strpos($p_ = basename(__FILE__), 'proforma') !== false ? 'tbl_proforma_signatures' : 'tbl_invoice_signatures';
+    $deja = mysqli_query($con, "SELECT 1 FROM $table WHERE token='$token' LIMIT 1");
+    if ($deja && mysqli_num_rows($deja) > 0) {
+        die('Ce document a déjà été signé. Merci !');
+    }
+    // Lien créé au magasin mais pas encore synchronisé avec la copie en ligne
+    die('<div style="font-family:Arial,sans-serif;max-width:520px;margin:60px auto;padding:24px;border:1px solid #ddd;border-radius:10px">'
+      . '<h2 style="color:#1c3f94;margin-top:0">Document bientôt disponible</h2>'
+      . '<p>Votre document est en cours d’envoi depuis le magasin. Réessayez ce lien un peu plus tard.</p>'
+      . '<p>BAH - MAROUF — Tél : 622 49 55 25</p></div>');
 }
 
 $signData = mysqli_fetch_assoc($tokenQuery);
