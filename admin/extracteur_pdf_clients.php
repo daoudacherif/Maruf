@@ -545,7 +545,7 @@ Ibrahim Sow | 624-11-22-33 | -1000000"></textarea>
             var now = new Date();
             var dateStr = now.toLocaleString('fr-FR');
             
-            var phpCode = '<?php\n' +
+            var phpCode = '<' + '?php\n' +   // coupé en deux : sinon PHP croit que son propre code commence ici
                 '/**\n' +
                 ' * Tableau de clients genere automatiquement\n' +
                 ' * Date: ' + dateStr + '\n' +
