@@ -1259,7 +1259,7 @@ CREATE TABLE `v_proforma_summary` (
 -- Compte administrateur initial (changez le mot de passe à la première connexion)
 --
 INSERT INTO `tbladmin` (`ID`, `AdminName`, `UserName`, `MobileNumber`, `Email`, `Password`, `Status`) VALUES
-(1, 'Admin', 'admin', 622495525, NULL, '$2y$12$hDsVIUCh.ZEV83yPwqk4VeM1184UVTSEcIBWDtb/u5C4XTwzXaMky', 1);
+(1, 'Admin', 'admin', 622495525, NULL, '$2y$12$Z3DIWYkQVo5qH.xW/pg5Run/2SCeuH0mIZ.poNFIGZph2n3KjY.fW', 1);
 
 --
 -- Index pour les tables déchargées
