@@ -26,13 +26,13 @@ $repo = Split-Path $PSScriptRoot -Parent
 
 $cfgClient = Join-Path $PSScriptRoot "clients\$Client.json"
 if (-not (Test-Path $cfgClient)) { throw "Configuration client introuvable : $cfgClient (voir installer\clients\exemple.json)" }
-$client = Get-Content $cfgClient -Raw -Encoding UTF8 | ConvertFrom-Json
+$infoClient = Get-Content $cfgClient -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($champ in 'nom', 'serveur', 'cle', 'lien_public') {
-    if (-not $client.$champ) { throw "Champ '$champ' manquant dans $cfgClient" }
+    if (-not $infoClient.$champ) { throw "Champ '$champ' manquant dans $cfgClient" }
 }
 
 $php = Get-ChildItem "$Wamp\bin\php" -Directory | Where-Object Name -like 'php8.2*' | Sort-Object Name | Select-Object -Last 1
-$apache = Get-ChildItem "$Wamp\bin\apache" -Directory | Sort-Object Name | Select-Object -Last 1
+$apache = Get-ChildItem "$Wamp\bin\apache" -Directory -Filter 'apache*' | Sort-Object Name | Select-Object -Last 1
 $maria = Get-ChildItem "$Wamp\bin\mariadb" -Directory | Sort-Object Name | Select-Object -Last 1
 if (-not $php -or -not $apache -or -not $maria) { throw "PHP 8.2, Apache ou MariaDB introuvable dans $Wamp" }
 Write-Host "PHP $($php.Name) / Apache $($apache.Name) / MariaDB $($maria.Name)"
@@ -57,13 +57,13 @@ Remove-Item "$rt\php\*.pdb", "$rt\php\php.ini*", "$rt\php\phpForApache.ini", "$r
 
 # ---------- Apache ----------
 Copier $apache.FullName "$rt\apache" @('manual', 'htdocs', 'cgi-bin', 'include', 'lib', 'icons')
-Remove-Item "$rt\apache\conf\*" -Recurse -Force
+Get-ChildItem "$rt\apache\conf" | Where-Object Name -ne 'mime.types' | Remove-Item -Recurse -Force
 Remove-Item "$rt\apache\wamp*.conf", "$rt\apache\logs\*" -ErrorAction SilentlyContinue
 
 # ---------- MariaDB (fichiers utiles uniquement) ----------
 $m = "$rt\mariadb"
 New-Item -ItemType Directory -Force "$m\bin" | Out-Null
-foreach ($f in 'mariadbd.exe', 'server.dll', 'mariadb.exe', 'mariadb-dump.exe', 'mariadb-install-db.exe', 'mariadb-admin.exe', 'mariadb-upgrade.exe') {
+foreach ($f in 'mariadbd.exe', 'mysqld.exe', 'server.dll', 'mariadb.exe', 'mariadb-dump.exe', 'mariadb-install-db.exe', 'mariadb-admin.exe', 'mariadb-upgrade.exe') {
     Copy-Item (Join-Path $maria.FullName "bin\$f") "$m\bin\"
 }
 Copier (Join-Path $maria.FullName 'share') "$m\share"
@@ -96,7 +96,7 @@ try {
 # ---------- Scripts d'installation + configuration du client ----------
 New-Item -ItemType Directory -Force "$paquet\installer" | Out-Null
 Copy-Item "$PSScriptRoot\installer.ps1", "$PSScriptRoot\desinstaller.ps1", "$PSScriptRoot\httpd.conf.modele", "$PSScriptRoot\php.ini.modele" "$paquet\installer\"
-$client | ConvertTo-Json | Set-Content "$paquet\installer\client.json" -Encoding UTF8
+$infoClient | ConvertTo-Json | Set-Content "$paquet\installer\client.json" -Encoding UTF8
 Set-Content "$paquet\installer\version.txt" $version -Encoding ASCII
 
 $taille = [math]::Round(((Get-ChildItem $paquet -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB)
@@ -106,7 +106,7 @@ Write-Host "Paquet prêt : $paquet ($taille Mo, version $version)"
 $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") |
         Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($iscc) {
-    & $iscc "/DSource=$paquet" "/DVersion=$version" "/DSortie=$Sortie" "/DNomClient=$($client.nom)" "$PSScriptRoot\BahMarouf.iss"
+    & $iscc "/DSource=$paquet" "/DVersion=$version" "/DSortie=$Sortie" "/DNomClient=$($infoClient.nom)" "$PSScriptRoot\BahMarouf.iss"
     if ($LASTEXITCODE -ne 0) { throw 'Compilation Inno Setup échouée' }
     Write-Host "Installateur : $Sortie\BAH-MAROUF-Setup-$version.exe"
 } else {

@@ -1,9 +1,8 @@
-# Configuration Apache BAH - MAROUF (générée par l'installateur : {RACINE} et {PORT} sont remplacés)
-Define RACINE "{RACINE}"
-ServerRoot "${RACINE}/runtime/apache"
+# Configuration Apache BAH - MAROUF (générée par l'installateur : {RACINE} et @@PORT@@ sont remplacés)
+ServerRoot "@@RACINE@@/runtime/apache"
 # Écoute sur toutes les cartes réseau : les téléphones et tablettes du magasin se connectent par le Wi-Fi
-Listen {PORT}
-ServerName localhost:{PORT}
+Listen @@PORT@@
+ServerName localhost:@@PORT@@
 
 LoadModule actions_module modules/mod_actions.so
 LoadModule alias_module modules/mod_alias.so
@@ -19,17 +18,17 @@ LoadModule setenvif_module modules/mod_setenvif.so
 LoadModule deflate_module modules/mod_deflate.so
 LoadModule filter_module modules/mod_filter.so
 
-PHPIniDir "${RACINE}/runtime/php"
-LoadFile "${RACINE}/runtime/php/php8ts.dll"
-LoadFile "${RACINE}/runtime/php/libcrypto-3-x64.dll"
-LoadFile "${RACINE}/runtime/php/libssl-3-x64.dll"
-LoadFile "${RACINE}/runtime/php/libssh2.dll"
-LoadFile "${RACINE}/runtime/php/nghttp2.dll"
-LoadFile "${RACINE}/runtime/php/libsqlite3.dll"
-LoadFile "${RACINE}/runtime/php/icuuc71.dll"
-LoadFile "${RACINE}/runtime/php/icuin71.dll"
-LoadFile "${RACINE}/runtime/php/icudt71.dll"
-LoadModule php_module "${RACINE}/runtime/php/php8apache2_4.dll"
+PHPIniDir "@@RACINE@@/runtime/php"
+LoadFile "@@RACINE@@/runtime/php/php8ts.dll"
+LoadFile "@@RACINE@@/runtime/php/libcrypto-3-x64.dll"
+LoadFile "@@RACINE@@/runtime/php/libssl-3-x64.dll"
+LoadFile "@@RACINE@@/runtime/php/libssh2.dll"
+LoadFile "@@RACINE@@/runtime/php/nghttp2.dll"
+LoadFile "@@RACINE@@/runtime/php/libsqlite3.dll"
+LoadFile "@@RACINE@@/runtime/php/icuuc71.dll"
+LoadFile "@@RACINE@@/runtime/php/icuin71.dll"
+LoadFile "@@RACINE@@/runtime/php/icudt71.dll"
+LoadModule php_module "@@RACINE@@/runtime/php/php8apache2_4.dll"
 <FilesMatch "\.php$">
     SetHandler application/x-httpd-php
 </FilesMatch>
@@ -40,12 +39,12 @@ ServerSignature Off
 TraceEnable Off
 
 # « app » est une jonction vers releases\<version> : les mises à jour basculent sans arrêter Apache
-DocumentRoot "${RACINE}/app"
+DocumentRoot "@@RACINE@@/app"
 <Directory />
     AllowOverride None
     Require all denied
 </Directory>
-<Directory "${RACINE}/app">
+<Directory "@@RACINE@@/app">
     Options -Indexes +FollowSymLinks
     AllowOverride All
     Require all granted
@@ -56,10 +55,10 @@ DocumentRoot "${RACINE}/app"
 </FilesMatch>
 
 DirectoryIndex index.php index.html
-ErrorLog "${RACINE}/donnees/journaux/apache_error.log"
+ErrorLog "@@RACINE@@/donnees/journaux/apache_error.log"
 LogLevel warn
 LogFormat "%h %t \"%r\" %>s %b" court
-CustomLog "${RACINE}/donnees/journaux/apache_acces.log" court
+CustomLog "@@RACINE@@/donnees/journaux/apache_acces.log" court
 TypesConfig conf/mime.types
 AddType application/javascript .js
 AddType application/json .json

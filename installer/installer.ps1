@@ -42,6 +42,12 @@ function Attendre($test, $secondes, $message) {
     throw $message
 }
 function PhpChaine($s) { return "'" + ($s -replace '\\', '\\' -replace "'", "\'") + "'" }
+# Lance un programme : sa sortie d'erreur n'interrompt pas le script (PowerShell 5.1), seul le code de retour compte
+function Natif($exe, [string[]]$arguments) {
+    $ancien = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $sortie = & $exe @arguments 2>&1 | ForEach-Object { "$_" } } finally { $ErrorActionPreference = $ancien }
+    return ($sortie -join "`n")
+}
 
 if (-not $Test) {
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -82,9 +88,9 @@ Etape "Ports : application $PortWeb, base de données $PortBdd"
 
 # ---------- Configuration PHP et Apache ----------
 $r = $Racine -replace '\\', '/'
-Ecrire (Join-Path $rt 'php\php.ini') ((Get-Content (Join-Path $PSScriptRoot 'php.ini.modele') -Raw -Encoding UTF8) -replace '\{RACINE\}', $r)
+Ecrire (Join-Path $rt 'php\php.ini') ((Get-Content (Join-Path $PSScriptRoot 'php.ini.modele') -Raw -Encoding UTF8) -replace '@@RACINE@@', $r)
 New-Item -ItemType Directory -Force (Join-Path $rt 'apache\conf') | Out-Null
-Ecrire (Join-Path $rt 'apache\conf\httpd.conf') ((Get-Content (Join-Path $PSScriptRoot 'httpd.conf.modele') -Raw -Encoding UTF8) -replace '\{RACINE\}', $r -replace '\{PORT\}', $PortWeb)
+Ecrire (Join-Path $rt 'apache\conf\httpd.conf') ((Get-Content (Join-Path $PSScriptRoot 'httpd.conf.modele') -Raw -Encoding UTF8) -replace '@@RACINE@@', $r -replace '@@PORT@@', $PortWeb)
 if (-not (Test-Path (Join-Path $rt 'apache\conf\mime.types'))) {
     Copy-Item (Join-Path $paquet 'runtime\apache\conf\mime.types') (Join-Path $rt 'apache\conf\') -ErrorAction SilentlyContinue
 }
@@ -101,8 +107,8 @@ if ($nouvelleBase) {
     Etape 'Création de la base de données'
     $a = @("--datadir=$datadir", "--password=$rootMdp", "--port=$PortBdd")
     if (-not $Test) { $a += "--service=$svcBdd" }
-    & (Join-Path $bin 'mariadb-install-db.exe') @a | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Initialisation de MariaDB échouée' }
+    $sortieInit = Natif (Join-Path $bin 'mariadb-install-db.exe') $a
+    if ($LASTEXITCODE -ne 0) { throw "Initialisation de MariaDB échouée : $sortieInit" }
     Add-Content $cnf @"
 
 [mysqld]
@@ -130,7 +136,7 @@ Ecrire $optRoot "[client]`nuser=root`npassword=`"$rootMdp`"`nhost=127.0.0.1`npor
 function Sql($requete, $base = '') {
     $a = @("--defaults-extra-file=$optRoot", '--default-character-set=utf8mb4', '-N', '-e', $requete)
     if ($base) { $a += $base }
-    $sortie = & $mariadb @a 2>&1
+    $sortie = Natif $mariadb $a
     if ($LASTEXITCODE -ne 0) { throw "SQL : $sortie" }
     return $sortie
 }
@@ -217,15 +223,15 @@ cmd /c mklink /J "$appLien" "$release" | Out-Null
 # ---------- Serveur web ----------
 $httpd = Join-Path $rt 'apache\bin\httpd.exe'
 $httpdConf = Join-Path $rt 'apache\conf\httpd.conf'
-& $httpd -t -f $httpdConf 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Configuration Apache invalide : $(& $httpd -t -f $httpdConf 2>&1)" }
+$verif = Natif $httpd @('-t', '-f', $httpdConf)
+if ($LASTEXITCODE -ne 0) { throw "Configuration Apache invalide : $verif" }
 if ($Test) {
     Etape 'Démarrage du serveur web (mode essai)'
     Start-Process $httpd -ArgumentList "-f `"$httpdConf`"" -WindowStyle Hidden
 } else {
     if (-not (Get-Service $svcWeb -ErrorAction SilentlyContinue)) {
         Etape 'Création du service web'
-        & $httpd -k install -n $svcWeb -f $httpdConf 2>&1 | Out-Null
+        Natif $httpd @('-k', 'install', '-n', $svcWeb, '-f', $httpdConf) | Out-Null
     }
     Set-Service $svcWeb -StartupType Automatic
     & sc.exe failure $svcWeb reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null

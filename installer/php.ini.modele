@@ -20,13 +20,12 @@ error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
 display_errors = Off
 display_startup_errors = Off
 log_errors = On
-error_log = "{RACINE}/donnees/journaux/php_errors.log"
+error_log = "@@RACINE@@/donnees/journaux/php_errors.log"
 
-extension_dir = "{RACINE}/runtime/php/ext"
+extension_dir = "@@RACINE@@/runtime/php/ext"
 extension=curl
 extension=fileinfo
 extension=gd
-extension=intl
 extension=mbstring
 extension=mysqli
 extension=openssl
@@ -38,13 +37,13 @@ extension=sockets
 date.timezone = Africa/Conakry
 
 [curl]
-curl.cainfo = "{RACINE}/runtime/cacert.pem"
+curl.cainfo = "@@RACINE@@/runtime/cacert.pem"
 [openssl]
-openssl.cafile = "{RACINE}/runtime/cacert.pem"
+openssl.cafile = "@@RACINE@@/runtime/cacert.pem"
 
 [Session]
 session.save_handler = files
-session.save_path = "{RACINE}/donnees/sessions"
+session.save_path = "@@RACINE@@/donnees/sessions"
 session.use_strict_mode = 1
 session.cookie_httponly = 1
 session.gc_maxlifetime = 43200
