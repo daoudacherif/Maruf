@@ -54,6 +54,8 @@ Suivez `sync/google_drive/LISEZMOI.md` (5 minutes), puis renseignez `'drive'` da
 
 1. Créez `installer/clients/marouf.json` à partir de `installer/clients/exemple.json`
    (adresse du serveur, `cle` = `cle_boutique`, `lien_public`, clés SMS Nimba). **Ce fichier ne va jamais sur GitHub.**
+   Pour une installation de démonstration, ajoutez `"demo": true` : la base sera remplie avec des
+   produits, clients, ventes et paiements fictifs. Un compte `Demo / Demo2026!` est alors créé.
 2. Sur votre PC (avec WampServer et, pour le `.exe`, Inno Setup 6) :
    `powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Client marouf`
 3. Résultat : `..\build\BAH-MAROUF-Setup-<version>.exe` (gardez-le privé : il contient la clé du magasin).

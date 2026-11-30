@@ -161,6 +161,15 @@ try {
             $p = Start-Process $mariadb -ArgumentList "--defaults-extra-file=`"$optApp`"", '--default-character-set=utf8mb4', 'marouf' `
                  -RedirectStandardInput $schema -RedirectStandardError (Join-Path $donnees 'journaux\import.err') -NoNewWindow -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Import de la structure échoué : $(Get-Content (Join-Path $donnees 'journaux\import.err') -Raw)" }
+
+            if ($client.demo -eq $true) {
+                $demo = Join-Path $release 'database_demo.sql'
+                if (-not (Test-Path $demo)) { throw "Fichier de démonstration introuvable : $demo" }
+                Etape 'Import des données de démonstration'
+                $p = Start-Process $mariadb -ArgumentList "--defaults-extra-file=`"$optApp`"", '--default-character-set=utf8mb4', 'marouf' `
+                     -RedirectStandardInput $demo -RedirectStandardError (Join-Path $donnees 'journaux\demo.err') -NoNewWindow -Wait -PassThru
+                if ($p.ExitCode -ne 0) { throw "Import des données de démonstration échoué : $(Get-Content (Join-Path $donnees 'journaux\demo.err') -Raw)" }
+            }
         } finally { Remove-Item $optApp -ErrorAction SilentlyContinue }
         # Mot de passe administrateur propre à cette installation
         $adminMdp = 'Marouf-' + (Secret 3)
@@ -290,7 +299,9 @@ Etape 'Première synchronisation'
 
 if ($adminMdp) {
     $f = Join-Path $donnees 'identifiants_admin.txt'
-    Ecrire $f "BAH - MAROUF`r`nAdresse : http://localhost:$PortWeb/admin/login.php`r`nIdentifiant : Admin`r`nMot de passe : $adminMdp`r`n(À changer après la première connexion : Paramètres.)`r`n"
+    $ligneDemo = if ($client.demo -eq $true) { "`r`nCompte de démonstration :`r`nIdentifiant : Demo`r`nMot de passe : Demo2026!`r`n" } else { '' }
+    Ecrire $f "BAH - MAROUF`r`nAdresse : http://localhost:$PortWeb/admin/login.php`r`nIdentifiant : Admin`r`nMot de passe : $adminMdp`r`n(À changer après la première connexion : Paramètres.)$ligneDemo"
     Etape "Compte administrateur : Admin / $adminMdp  (aussi dans $f)"
+    if ($client.demo -eq $true) { Etape 'Compte de démonstration : Demo / Demo2026!' }
 }
 Etape "Terminé : http://localhost:$PortWeb"
