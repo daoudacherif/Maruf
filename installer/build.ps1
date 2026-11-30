@@ -19,10 +19,11 @@
 param(
     [Parameter(Mandatory = $true)][string]$Client,
     [string]$Wamp = 'C:\wamp64',
-    [string]$Sortie = (Join-Path (Split-Path $PSScriptRoot -Parent) '..\build')
+    [string]$Sortie = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
+if (-not $Sortie) { $Sortie = Join-Path $repo '..\build' }
 
 $cfgClient = Join-Path $PSScriptRoot "clients\$Client.json"
 if (-not (Test-Path $cfgClient)) { throw "Configuration client introuvable : $cfgClient (voir installer\clients\exemple.json)" }
@@ -95,7 +96,7 @@ try {
 
 # ---------- Scripts d'installation + configuration du client ----------
 New-Item -ItemType Directory -Force "$paquet\installer" | Out-Null
-Copy-Item "$PSScriptRoot\installer.ps1", "$PSScriptRoot\desinstaller.ps1", "$PSScriptRoot\httpd.conf.modele", "$PSScriptRoot\php.ini.modele" "$paquet\installer\"
+Copy-Item "$PSScriptRoot\installer.ps1", "$PSScriptRoot\desinstaller.ps1", "$PSScriptRoot\httpd.conf.modele", "$PSScriptRoot\php.ini.modele", "$PSScriptRoot\marouf.ico" "$paquet\installer\"
 $infoClient | ConvertTo-Json | Set-Content "$paquet\installer\client.json" -Encoding UTF8
 Set-Content "$paquet\installer\version.txt" $version -Encoding ASCII
 

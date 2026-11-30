@@ -22,8 +22,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 PrivilegesRequired=admin
 WizardStyle=modern
-SetupIconFile={#Source}\app\{#Version}\favicon.ico
-UninstallDisplayIcon={app}\app\favicon.ico
+SetupIconFile={#Source}\installer\marouf.ico
+UninstallDisplayIcon={app}\installer\marouf.ico
 ; Les données ne sont jamais supprimées par la désinstallation
 UninstallFilesDir={app}\installer\desinstallation
 
