@@ -100,6 +100,20 @@ En urgence : prise en main du PC avec RustDesk ou AnyDesk.
 - Sans hébergement : téléchargez la sauvegarde depuis Drive, puis sur le PC du magasin :
   `C:\BahMarouf\runtime\php\php.exe C:\BahMarouf\app\sync\agent.php restaurer-fichier "C:\chemin\sauvegarde.sql.gz"`
 
+## 8. Caisse : rubriques et paiement fournisseur
+
+Page **Transactions en espèces** (`admin/transact.php`) :
+
+- Chaque dépôt/retrait peut être classé dans une **rubrique** (table `tblcashcategories`, créée par
+  `migrations/001_rubriques_caisse.sql`). On ajoute ou désactive des rubriques depuis le bloc « Gérer les rubriques ».
+- La rubrique **Paiement fournisseur** (retrait) affiche la liste des fournisseurs avec leur solde dû. À l'enregistrement,
+  une seule opération débite la caisse **et** enregistre le règlement dans `tblsupplierpayments` : le solde du fournisseur
+  baisse tout seul (plus besoin de passer par « Paiement fournisseur »). Le montant ne peut pas dépasser le solde dû.
+  Elle est protégée : elle ne peut être ni renommée ni désactivée.
+- **Contrôle de solde** : toute sortie supérieure au solde en caisse est refusée, **quelle que soit la date saisie**
+  (avant, seule la date du jour était contrôlée : choisir une date passée permettait un solde négatif).
+- Le solde dû d'un fournisseur = somme des arrivages (`Cost`) − somme de ses paiements, comme dans `supplier-payments.php`.
+
 ## Fichiers secrets (jamais sur GitHub)
 
 `admin/includes/db_config.php`, `admin/includes/sms_config.php`, `admin/api_magasin/config.php`,

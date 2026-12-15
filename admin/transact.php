@@ -22,6 +22,66 @@ if ($qBanks) {
 }
 
 /* ============================
+   RUBRIQUES DE CAISSE + FOURNISSEURS (avec solde dû)
+   Nécessite la migration migrations/001_rubriques_caisse.sql
+   ============================ */
+function supplierDue($con, $supplierId) {
+  $supplierId = intval($supplierId);
+  $r = mysqli_fetch_assoc(mysqli_query($con, "
+    SELECT COALESCE((SELECT SUM(Cost)   FROM tblproductarrivals WHERE SupplierID = $supplierId), 0)
+         - COALESCE((SELECT SUM(Amount) FROM tblsupplierpayments WHERE SupplierID = $supplierId), 0) AS due
+  "));
+  $due = floatval($r['due'] ?? 0);
+  return $due > 0 ? $due : 0.0;   // même règle que supplier-payments.php
+}
+
+$cashCatsOk = false;
+$chk = mysqli_query($con, "SHOW TABLES LIKE 'tblcashcategories'");
+if ($chk && mysqli_num_rows($chk) > 0) { $cashCatsOk = true; }
+
+$categoryMessage = '';
+if ($cashCatsOk && isset($_POST['add_category'])) {
+  $catName = trim($_POST['cat_name'] ?? '');
+  $catType = (($_POST['cat_type'] ?? '') === 'IN') ? 'IN' : 'OUT';
+  if ($catName === '' || mb_strlen($catName) > 100) {
+    $categoryMessage = "Nom de rubrique invalide.";
+  } else {
+    $n = mysqli_real_escape_string($con, $catName);
+    $dup = mysqli_query($con, "SELECT ID FROM tblcashcategories WHERE CategoryName='$n' AND CategoryType='$catType' LIMIT 1");
+    if ($dup && mysqli_num_rows($dup) > 0) {
+      mysqli_query($con, "UPDATE tblcashcategories SET Status=1 WHERE CategoryName='$n' AND CategoryType='$catType'");
+      $categoryMessage = "Cette rubrique existait déjà : elle est (ré)activée.";
+    } else {
+      mysqli_query($con, "INSERT INTO tblcashcategories(CategoryName, CategoryType, IsSupplierPayment, Status, SortOrder) VALUES('$n', '$catType', 0, 1, 50)");
+      $categoryMessage = "Rubrique « ".$catName." » ajoutée.";
+    }
+  }
+  echo "<script>alert(".json_encode($categoryMessage).");window.location.href='transact.php';</script>";
+  exit;
+}
+if ($cashCatsOk && isset($_POST['toggle_category'])) {
+  $cid = intval($_POST['cat_id'] ?? 0);
+  // La rubrique « Paiement fournisseur » est protégée : jamais désactivable
+  mysqli_query($con, "UPDATE tblcashcategories SET Status = 1 - Status WHERE ID = $cid AND IsSupplierPayment = 0");
+  echo "<script>window.location.href='transact.php';</script>";
+  exit;
+}
+
+$cashCategories = [];
+$suppliersDue = [];
+if ($cashCatsOk) {
+  $qc = mysqli_query($con, "SELECT ID, CategoryName, CategoryType, IsSupplierPayment, Status FROM tblcashcategories ORDER BY SortOrder, CategoryName");
+  if ($qc) { while ($c = mysqli_fetch_assoc($qc)) { $cashCategories[] = $c; } }
+  $qs = mysqli_query($con, "SELECT ID, SupplierName FROM tblsupplier ORDER BY SupplierName ASC");
+  if ($qs) {
+    while ($sp = mysqli_fetch_assoc($qs)) {
+      $due = supplierDue($con, $sp['ID']);
+      if ($due > 0) { $sp['due'] = $due; $suppliersDue[] = $sp; }
+    }
+  }
+}
+
+/* ============================
    1) CALCULER LE SOLDE DU JOUR (24h)
    ============================ */
 
@@ -265,14 +325,84 @@ if (isset($_POST['submit'])) {
   $transDaySql = mysqli_real_escape_string($con, $transDay);
   $isToday = ($transDay === date('Y-m-d'));
 
-  if ($amount <= 0) {
+  // Rubrique choisie (facultative) et fournisseur (rubrique « Paiement fournisseur »)
+  $category_id = isset($_POST['category_id']) ? intval($_POST['category_id']) : 0;
+  $supplier_id = isset($_POST['supplier_id']) ? intval($_POST['supplier_id']) : 0;
+  $category = null;
+  if ($category_id > 0 && $cashCatsOk && in_array($transtype, ['IN', 'OUT'], true)) {
+    $qCat = mysqli_query($con, "SELECT * FROM tblcashcategories WHERE ID=$category_id AND Status=1 AND CategoryType='$transtype' LIMIT 1");
+    if ($qCat && mysqli_num_rows($qCat) > 0) { $category = mysqli_fetch_assoc($qCat); }
+  }
+  $isSupplierPay = ($category && intval($category['IsSupplierPayment']) === 1 && $transtype === 'OUT');
+  if ($category) { $comments_preset = $category['CategoryName']; }
+  $catCols = $category ? ', CategoryID' : '';
+  $catVals = $category ? ', '.intval($category['ID']) : '';
+
+  if (!in_array($transtype, ['IN', 'OUT'], true)) {
+    $transactionError = "Type de transaction invalide.";
+  }
+  else if ($category_id > 0 && !$category) {
+    $transactionError = "Rubrique introuvable, inactive ou incompatible avec le type choisi.";
+  }
+  else if ($amount <= 0) {
     $transactionError = "Montant invalide. Doit être > 0";
   }
   else if ($dateValid && $transDay > date('Y-m-d')) {
     $transactionError = "La date ne peut pas être dans le futur.";
   }
-  else if ($transtype == 'OUT' && $isToday && $amount > $todayBalance) {
-    $transactionError = "Impossible d'effectuer un retrait : montant supérieur au solde du jour";
+  // ✅ CORRECTIF : le contrôle de solde s'applique à TOUTE sortie, quelle que soit la date saisie
+  // (avant, il n'était fait que pour la date du jour : choisir une date passée le contournait).
+  else if ($transtype == 'OUT' && round($amount, 2) > round($todayBalance, 2)) {
+    $transactionError = "Impossible d'effectuer ce retrait : montant (".number_format($amount, 0, ',', ' ').") supérieur au solde en caisse (".number_format(max($todayBalance, 0), 0, ',', ' ').").";
+  }
+  else if ($isSupplierPay) {
+    // Retrait « Paiement fournisseur » : sortie de caisse + règlement du fournisseur, en une seule opération
+    $qSup = mysqli_query($con, "SELECT ID, SupplierName FROM tblsupplier WHERE ID=$supplier_id LIMIT 1");
+    if ($supplier_id <= 0 || !$qSup || mysqli_num_rows($qSup) == 0) {
+      $transactionError = "Veuillez sélectionner le fournisseur à payer.";
+    } else {
+      $sup = mysqli_fetch_assoc($qSup);
+      $due = supplierDue($con, $sup['ID']);
+      if (round($amount, 2) > round($due, 2)) {
+        $transactionError = "Le montant (".number_format($amount, 0, ',', ' ').") dépasse le solde dû à ".$sup['SupplierName']." (".number_format($due, 0, ',', ' ').").";
+      } else {
+        mysqli_begin_transaction($con);
+        try {
+          $note = $comments_input !== '' && strcasecmp($comments_input, $category['CategoryName']) !== 0 ? $comments_input : '';
+          $supComment = mysqli_real_escape_string($con, mb_substr($note !== '' ? $note : 'Paiement depuis la caisse', 0, 255));
+          $insSp = mysqli_query($con, "
+            INSERT INTO tblsupplierpayments(SupplierID, PaymentDate, Amount, Comments, PaymentMode)
+            VALUES ({$sup['ID']}, '$transDaySql', '$amount', '$supComment', 'espece')
+          ");
+          if (!$insSp) { throw new Exception("Erreur d'enregistrement du paiement fournisseur."); }
+          $spId = mysqli_insert_id($con);
+
+          $rowCurrentBal = mysqli_fetch_assoc(mysqli_query($con, "
+            SELECT COALESCE(SUM(CASE WHEN TransType='IN' THEN Amount ELSE 0 END), 0) -
+                   COALESCE(SUM(CASE WHEN TransType='OUT' THEN Amount ELSE 0 END), 0) AS currentBalance
+            FROM tblcashtransactions WHERE DATE(TransDate) = '$transDaySql'
+          "));
+          $newBal = floatval($rowCurrentBal['currentBalance']) - $amount;
+
+          $cashComment = "Paiement fournisseur: ".$sup['SupplierName'].($note !== '' ? " - $note" : '');
+          $cashComment = mysqli_real_escape_string($con, mb_substr($cashComment, 0, 255));
+          $insCash = mysqli_query($con, "
+            INSERT INTO tblcashtransactions(TransDate, TransType, Amount, BalanceAfter, Comments, CategoryID, SupplierPaymentID)
+            VALUES ('$transDateSql', 'OUT', '$amount', '$newBal', '$cashComment', ".intval($category['ID']).", $spId)
+          ");
+          if (!$insCash) { throw new Exception("Erreur d'enregistrement de la sortie de caisse."); }
+
+          mysqli_commit($con);
+          $reste = max(0, $due - $amount);
+          $msg = "Paiement enregistré : caisse débitée et compte de ".$sup['SupplierName']." mis à jour. Reste dû : ".number_format($reste, 0, ',', ' ');
+          echo "<script>alert(".json_encode($msg).");window.location.href='transact.php';</script>";
+          exit;
+        } catch (Exception $e) {
+          mysqli_rollback($con);
+          $transactionError = "Échec du paiement fournisseur : ".$e->getMessage();
+        }
+      }
+    }
   }
   else if ($transtype == 'IN' && $in_source === 'bank') {
     // Dépôt en caisse depuis un compte bancaire
@@ -311,8 +441,8 @@ if (isset($_POST['submit'])) {
 
             // 1) Insérer la transaction en espèces
             $ins = mysqli_query($con, "
-              INSERT INTO tblcashtransactions(TransDate, TransType, Amount, BalanceAfter, Comments)
-              VALUES ('$transDateSql', 'IN', '$amount', '$newBal', '".mysqli_real_escape_string($con, $autoComment)."')
+              INSERT INTO tblcashtransactions(TransDate, TransType, Amount, BalanceAfter, Comments$catCols)
+              VALUES ('$transDateSql', 'IN', '$amount', '$newBal', '".mysqli_real_escape_string($con, $autoComment)."'$catVals)
             ");
             if (!$ins) { throw new Exception("Erreur d'insertion de la transaction caisse."); }
 
@@ -347,12 +477,17 @@ if (isset($_POST['submit'])) {
     $currentBal = floatval($rowCurrentBal['currentBalance']);
     $newBal = ($transtype == 'IN') ? $currentBal + $amount : $currentBal - $amount;
 
-    $commentFinal = $comments_input ?: $comments_preset;
-    if (!$commentFinal) $commentFinal = ($transtype=='IN'?'Dépôt':'Retrait');
+    $commentFinal = $comments_input;
+    if ($category) {
+      if ($commentFinal === '') $commentFinal = $category['CategoryName'];
+      elseif (stripos($commentFinal, $category['CategoryName']) === false) $commentFinal = $category['CategoryName'].' : '.$commentFinal;
+    }
+    if (!$commentFinal) $commentFinal = $comments_preset ?: ($transtype=='IN'?'Dépôt':'Retrait');
+    $commentFinal = mb_substr($commentFinal, 0, 255);
 
     $sqlInsert = "
-      INSERT INTO tblcashtransactions(TransDate, TransType, Amount, BalanceAfter, Comments)
-      VALUES ('$transDateSql', '$transtype', '$amount', '$newBal', '".mysqli_real_escape_string($con, $commentFinal)."')
+      INSERT INTO tblcashtransactions(TransDate, TransType, Amount, BalanceAfter, Comments$catCols)
+      VALUES ('$transDateSql', '$transtype', '$amount', '$newBal', '".mysqli_real_escape_string($con, $commentFinal)."'$catVals)
     ";
     
     if (mysqli_query($con, $sqlInsert)) {
@@ -685,19 +820,40 @@ function convertNumberToWords($n){
                 </div>
               </div>
 
+              <?php if ($cashCatsOk): ?>
               <div class="control-group">
-                <label class="control-label">Commentaires :</label>
+                <label class="control-label">Rubrique :</label>
                 <div class="controls">
-                  <select name="comments_preset" id="comments_preset" onchange="setComments()">
-                    <option value="">-- Commentaire personnalisé --</option>
-                    <option value="Ventes du jour">Ventes du jour</option>
-                    <option value="Paiements clients">Paiements clients</option>
-                    <option value="Retrait pour fournisseur">Retrait pour fournisseur</option>
-                    <option value="Dépôt divers">Dépôt divers</option>
+                  <select name="category_id" id="category_id">
+                    <option value="">-- Choisir une rubrique --</option>
                   </select>
                 </div>
               </div>
-              
+
+              <!-- Fournisseur : visible seulement pour la rubrique « Paiement fournisseur » -->
+              <div class="control-group" id="supplierRow" style="display:none;">
+                <label class="control-label">Fournisseur :</label>
+                <div class="controls bank-select">
+                  <select name="supplier_id" id="supplier_id">
+                    <option value="">-- Sélectionner un fournisseur --</option>
+                    <?php foreach ($suppliersDue as $sp): ?>
+                      <option value="<?php echo (int)$sp['ID']; ?>" data-due="<?php echo htmlspecialchars($sp['due'], ENT_QUOTES); ?>">
+                        <?php echo htmlspecialchars($sp['SupplierName'].' — Solde dû : '.number_format($sp['due'], 0, ',', ' ')); ?>
+                      </option>
+                    <?php endforeach; ?>
+                  </select>
+                  <span class="help-block small">
+                    <strong>Solde dû : </strong><span id="supplier-due-text">—</span>
+                    <?php if (empty($suppliersDue)): ?><span class="text-warning"> (aucun fournisseur avec un solde dû)</span><?php endif; ?>
+                  </span>
+                  <span id="supplier-amount-warning" class="help-inline text-error" style="display:none;">
+                    Le montant dépasse le solde dû à ce fournisseur.
+                  </span>
+                  <span class="help-block small muted">Le compte du fournisseur sera mis à jour automatiquement (inutile de passer par « Paiement fournisseur »).</span>
+                </div>
+              </div>
+              <?php endif; ?>
+
               <div class="control-group">
                 <label class="control-label"></label>
                 <div class="controls">
@@ -713,6 +869,49 @@ function convertNumberToWords($n){
         </div>
       </div>
     </div>
+
+    <?php if ($cashCatsOk): ?>
+    <div class="row-fluid">
+      <div class="span12">
+        <div class="widget-box collapsible">
+          <div class="widget-title">
+            <span class="icon"><i class="icon-tags"></i></span>
+            <h5>Gérer les rubriques</h5>
+          </div>
+          <div class="widget-content">
+            <form method="post" class="form-inline" style="margin-bottom:10px;">
+              <input type="text" name="cat_name" maxlength="100" placeholder="Nouvelle rubrique (ex : Transport)" required />
+              <select name="cat_type" style="width:auto;">
+                <option value="OUT">Retrait (OUT)</option>
+                <option value="IN">Dépôt (IN)</option>
+              </select>
+              <button type="submit" name="add_category" class="btn btn-primary btn-small">Ajouter la rubrique</button>
+            </form>
+            <table class="table table-bordered table-condensed" style="width:auto;">
+              <thead><tr><th>Rubrique</th><th>Type</th><th>État</th><th></th></tr></thead>
+              <tbody>
+              <?php foreach ($cashCategories as $c): ?>
+                <tr>
+                  <td><?php echo htmlspecialchars($c['CategoryName']); ?><?php echo $c['IsSupplierPayment'] ? ' <span class="label label-info">met à jour le fournisseur</span>' : ''; ?></td>
+                  <td><?php echo $c['CategoryType']; ?></td>
+                  <td><?php echo $c['Status'] ? 'Active' : 'Désactivée'; ?></td>
+                  <td>
+                    <?php if (!$c['IsSupplierPayment']): ?>
+                    <form method="post" style="margin:0;">
+                      <input type="hidden" name="cat_id" value="<?php echo (int)$c['ID']; ?>">
+                      <button type="submit" name="toggle_category" class="btn btn-mini"><?php echo $c['Status'] ? 'Désactiver' : 'Réactiver'; ?></button>
+                    </form>
+                    <?php endif; ?>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <?php endif; ?>
 
     <hr>
 
@@ -1015,8 +1214,7 @@ function openCashReceipt(id){
     var transType = $('#transtype').val();
     var amt = parseFloat($('#amount').val()) || 0;
     var todayBalance = <?php echo $todayBalance; ?>;
-    var isToday = ($('#trans_date').val() === $('#trans_date').attr('max'));
-    if (transType === 'OUT' && isToday && amt > todayBalance) {
+    if (transType === 'OUT' && amt > todayBalance) {
       $('#amount-warning').show();
       return false;
     } else {
@@ -1025,13 +1223,60 @@ function openCashReceipt(id){
     }
   }
 
+  /* ---- Rubriques + fournisseur ---- */
+  var CATEGORIES = <?php echo json_encode(array_values(array_filter($cashCategories, function($c){ return $c['Status']; })), JSON_UNESCAPED_UNICODE); ?>;
+
+  function fillCategories(){
+    var type = $('#transtype').val();
+    var $sel = $('#category_id');
+    if(!$sel.length) return;
+    var cur = $sel.val();
+    $sel.find('option:not(:first)').remove();
+    $.each(CATEGORIES, function(i, c){
+      if(c.CategoryType === type){
+        $sel.append($('<option>').val(c.ID).attr('data-supplier', c.IsSupplierPayment).text(c.CategoryName));
+      }
+    });
+    $sel.val(cur);
+    if($sel.val() !== cur){ $sel.val(''); }
+    toggleSupplier();
+  }
+
+  function isSupplierRubrique(){
+    return $('#transtype').val() === 'OUT' && $('#category_id option:selected').attr('data-supplier') === '1';
+  }
+
+  function toggleSupplier(){
+    if(isSupplierRubrique()){ $('#supplierRow').show(); }
+    else { $('#supplierRow').hide(); $('#supplier_id').val(''); }
+    validateForm();
+  }
+
+  function validateSupplier(){
+    if(!isSupplierRubrique()){ $('#supplier-amount-warning').hide(); return true; }
+    var due = parseFloat($('#supplier_id option:selected').attr('data-due'));
+    $('#supplier-due-text').text(isNaN(due) ? '—' : formatNumber(due));
+    var amt = parseFloat($('#amount').val()) || 0;
+    if($('#supplier_id').val() === ''){ $('#supplier-amount-warning').hide(); return false; }
+    if(!isNaN(due) && amt > due){ $('#supplier-amount-warning').show(); return false; }
+    $('#supplier-amount-warning').hide();
+    return true;
+  }
+
   function validateForm(){
     var ok1 = validateBankAmount();
     var ok2 = validateCashWithdrawal();
-    $('#submitBtn').prop('disabled', !(ok1 && ok2));
+    var ok3 = validateSupplier();
+    $('#submitBtn').prop('disabled', !(ok1 && ok2 && ok3));
   }
 
-  $('#transtype').on('change', toggleInFields);
+  $('#transtype').on('change', function(){ fillCategories(); toggleInFields(); });
+  $('#category_id').on('change', function(){
+    var name = $('#category_id option:selected').text();
+    if($(this).val() !== '' && $.trim($('#comments').val()) === ''){ $('#comments').val(name); }
+    toggleSupplier();
+  });
+  $('#supplier_id').on('change', validateForm);
   $('input[name="in_source"]').on('change', function(){
     toggleInFields();
   });
@@ -1045,15 +1290,10 @@ function openCashReceipt(id){
     validateForm();
   });
 
-  // Pré-remplir le commentaire
-  $('#comments_preset').on('change', function() {
-    var preset = $(this).val();
-    if (preset !== '') { $('#comments').val(preset); }
-  });
 
   // Validation finale
   $('#cashForm').on('submit', function(e){
-    if(!validateBankAmount() || !validateCashWithdrawal()){
+    if(!validateBankAmount() || !validateCashWithdrawal() || !validateSupplier()){
       e.preventDefault();
       return false;
     }
@@ -1069,6 +1309,7 @@ function openCashReceipt(id){
   });
 
   // init
+  fillCategories();
   toggleInFields();
   updateBankBalanceUI();
 })();
