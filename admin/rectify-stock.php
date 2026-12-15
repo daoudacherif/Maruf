@@ -6,6 +6,7 @@
  */
 
 session_start();
+ini_set('display_errors', 0);
 header('Content-Type: application/json; charset=utf-8');
 
 if (empty($_SESSION['imsaid'])) {
@@ -37,9 +38,12 @@ if (empty($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
     echo json_encode(['ok'=>false,'msg'=>'Date invalide']); exit;
 }
 
-/* ── Filtres "après dateTo" pour reconstituer le stock à la fin de la période ── */
-$cartAfter = $creditAfter = $retAfter = $arrAfter = "";
-if (!empty($dateTo)) {
+/* ── Filtres "après dateTo" (IDENTIQUES à manage-product.php) ──
+   Sans date de fin : aucune reconstitution, le stock de référence est p.Stock. */
+if (empty($dateTo) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+    $dateTo      = '';
+    $cartAfter = $creditAfter = $retAfter = $arrAfter = " AND 1=0";
+} else {
     $safeDate    = mysqli_real_escape_string($con, $dateTo);
     $cartAfter   = " AND CartDate > '$safeDate 23:59:59'";
     $creditAfter = " AND CartDate > '$safeDate 23:59:59'";
@@ -76,7 +80,7 @@ $diff    = round($new_stock - $stockPeriod, 2);
 $absQty  = abs($diff);
 
 if ($diff == 0) {
-    echo json_encode(['ok'=>true,'msg'=>'Aucun écart — rien à faire']); exit;
+    echo json_encode(['ok'=>true,'nochange'=>true,'msg'=>'Aucun écart — stock déjà correct']); exit;
 }
 
 /* ── Motif complet avec période ── */
@@ -95,25 +99,42 @@ $movType    = $diff > 0 ? 'entree' : 'sortie';
 mysqli_begin_transaction($con);
 
 try {
-    // 1. Insérer dans tblstock_movements
-    //    IMPORTANT : si la colonne Quantity est encore INT, ALTER TABLE avant d'utiliser ce fichier
-    //    ALTER TABLE tblstock_movements MODIFY Quantity DECIMAL(10,2) NOT NULL;
-    $ins = mysqli_query($con, "
-        INSERT INTO tblstock_movements
-          (ProductID, MovementType, Quantity, Reason, MovementDate, CreatedBy)
-        VALUES
-          ($pid, '$movType', $absQty, '$safeReason', '$safeDate 12:00:00', $adminId)
-    ");
-    if (!$ins) throw new Exception('Erreur insertion mouvement : '.mysqli_error($con));
-
-    // 2. Mettre à jour p.Stock
+    // 1. Mettre à jour p.Stock
     $newStockReel = round($stockReel + $diff, 2);
     if ($newStockReel < 0) $newStockReel = 0;
 
-    $upd = mysqli_query($con, "
-        UPDATE tblproducts SET Stock = $newStockReel WHERE ID = $pid
-    ");
+    $upd = mysqli_query($con, "UPDATE tblproducts SET Stock = $newStockReel WHERE ID = $pid");
     if (!$upd) throw new Exception('Erreur update stock : '.mysqli_error($con));
+
+    // 2. Journal des mouvements.
+    //    Si le trigger after_product_stock_update existe, il a déjà créé une ligne
+    //    ("Mise à jour directe du stock") : on la complète au lieu d'en ajouter une 2e.
+    $hasTrigger = false;
+    $tq = mysqli_query($con, "SELECT 1 FROM information_schema.TRIGGERS
+                              WHERE TRIGGER_SCHEMA = DATABASE()
+                                AND TRIGGER_NAME = 'after_product_stock_update' LIMIT 1");
+    if ($tq && mysqli_num_rows($tq) > 0) $hasTrigger = true;
+
+    $movId = 0;
+    if ($hasTrigger) {
+        $mq = mysqli_query($con, "SELECT MAX(ID) AS id FROM tblstock_movements
+                                  WHERE ProductID = $pid AND Reason = 'Mise à jour directe du stock'");
+        $mr = $mq ? mysqli_fetch_assoc($mq) : null;
+        $movId = intval($mr['id'] ?? 0);
+    }
+    if ($movId > 0) {
+        $ok = mysqli_query($con, "UPDATE tblstock_movements
+            SET MovementType='$movType', Quantity=$absQty, Reason='$safeReason',
+                MovementDate='$safeDate 12:00:00', CreatedBy=$adminId
+            WHERE ID = $movId");
+        if (!$ok) throw new Exception('Erreur mouvement : '.mysqli_error($con));
+    } else {
+        $ok = mysqli_query($con, "INSERT INTO tblstock_movements
+            (ProductID, MovementType, Quantity, Reason, MovementDate, CreatedBy)
+            VALUES ($pid, '$movType', $absQty, '$safeReason', '$safeDate 12:00:00', $adminId)");
+        if (!$ok) throw new Exception('Erreur insertion mouvement : '.mysqli_error($con));
+        $movId = mysqli_insert_id($con);
+    }
 
     mysqli_commit($con);
 
@@ -122,7 +143,7 @@ try {
         'diff'        => $diff,
         'new_stock'   => $new_stock,
         'stock_reel'  => $newStockReel,
-        'movement_id' => mysqli_insert_id($con)
+        'movement_id' => $movId
     ]);
 
 } catch (Exception $e) {

@@ -479,6 +479,7 @@ while($row=mysqli_fetch_assoc($ret)):
             date_from:window.DATE_FROM,date_to:window.DATE_TO}
     }).done(function(resp){
       if(!resp||!resp.ok){alert('Erreur: '+(resp&&resp.msg?resp.msg:'Inconnue'));return;}
+      if(resp.nochange){closeModal();alert(resp.msg);return;}
       /* Mettre à jour la ligne */
       var $row=$('tr[data-pid="'+cPid+'"]');
       $row.find('.remaining-cell')
@@ -489,7 +490,7 @@ while($row=mysqli_fetch_assoc($ret)):
       $row.data('current',ns);
       closeModal();
       alert('Rectification enregistrée !\n\nMouvement : '+(diff>0?'+':'')+diff+' unité(s)\nDate : '+fmtDate(date)+'\nMotif : '+reason);
-    }).fail(function(xhr){alert('Erreur réseau: '+xhr.status);})
+    }).fail(function(xhr){alert('Erreur serveur ('+xhr.status+') : '+(xhr.responseText||'').substring(0,200));})
     .always(function(){$('#r-submit').prop('disabled',false).html('<i class="icon-ok"></i> Valider');});
   });
 
